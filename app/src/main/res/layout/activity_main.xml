@@ -111,6 +111,20 @@
                 android:textAllCaps="false"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp" />
+
+            <Button
+                android:id="@+id/btn_unlock_compact"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_ui_pill"
+                android:fontFamily="sans-serif-medium"
+                android:stateListAnimator="@null"
+                android:text="解锁收起小窗（当前触摸穿透）"
+                android:textAllCaps="false"
+                android:textColor="#FFD1D9"
+                android:textSize="13sp"
+                android:visibility="gone" />
         </LinearLayout>
 
         <LinearLayout
@@ -177,7 +191,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="3dp"
                         android:lineSpacingExtra="1dp"
-                        android:text="单点切换标准 / 收起，双击进入全屏歌词，长按拖动自定义尺寸；展开态可旋转 90°。收起按钮会自动淡出，点悬浮窗唤出"
+                        android:text="单点切换展开 / 收起，双击进入全屏，长按拖动调整大小。收起后可锁定，轻点小窗唤出解锁钮；开启“锁定触摸穿透”后可在通知栏或应用内解锁。"
                         android:textColor="#989FAF"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -315,7 +329,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-medium"
-                android:text="动态背景"
+                android:text="悬浮窗外观"
                 android:textColor="#F7F7FA"
                 android:textSize="18sp" />
 
@@ -323,7 +337,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="3dp"
-                android:text="分别设置展开与收起形态的背景、字号和歌词颜色"
+                android:text="展开与收起各自保存背景、歌词字号和颜色。窗口大小也各自记忆，在小窗内长按缩放按钮调整。"
                 android:textColor="#7F8798"
                 android:textSize="11sp" />
 
@@ -345,7 +359,7 @@
                     android:background="@drawable/bg_ui_segment_selected"
                     android:fontFamily="sans-serif-medium"
                     android:gravity="center"
-                    android:text="展开"
+                    android:text="展开窗口"
                     android:textColor="#202331"
                     android:textSize="12sp" />
 
@@ -355,26 +369,193 @@
                     android:layout_height="match_parent"
                     android:layout_weight="1"
                     android:gravity="center"
-                    android:text="收起"
+                    android:text="收起窗口"
                     android:textColor="#9DA4B5"
                     android:textSize="12sp" />
             </LinearLayout>
 
-            <LinearLayout
-                android:id="@+id/background_mode_shell"
+            <FrameLayout
+                android:id="@+id/appearance_pages"
                 android:layout_width="match_parent"
-                android:layout_height="44dp"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/bg_ui_pill"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:padding="4dp">
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:clipChildren="true">
+                <LinearLayout
+                    android:id="@+id/appearance_page"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="动态背景"
+                        android:textColor="#F7F7FA"
+                        android:textSize="14sp" />
+                    <LinearLayout
+                        android:id="@+id/background_mode_shell"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_ui_pill"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:padding="4dp">
 
-                <TextView android:id="@+id/background_mode_transparent" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="透明" android:textColor="#9DA4B5" android:textSize="12sp" />
-                <TextView android:id="@+id/background_mode_low" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="低负载" android:textColor="#9DA4B5" android:textSize="12sp" />
-                <TextView android:id="@+id/background_mode_medium" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="中负载" android:textColor="#9DA4B5" android:textSize="12sp" />
-                <TextView android:id="@+id/background_mode_high" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@drawable/bg_ui_segment_selected" android:fontFamily="sans-serif-medium" android:gravity="center" android:text="高负载" android:textColor="#202331" android:textSize="12sp" />
-            </LinearLayout>
+                        <TextView android:id="@+id/background_mode_transparent" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="透明" android:textColor="#9DA4B5" android:textSize="12sp" />
+                        <TextView android:id="@+id/background_mode_low" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="低负载" android:textColor="#9DA4B5" android:textSize="12sp" />
+                        <TextView android:id="@+id/background_mode_medium" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="中负载" android:textColor="#9DA4B5" android:textSize="12sp" />
+                        <TextView android:id="@+id/background_mode_high" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@drawable/bg_ui_segment_selected" android:fontFamily="sans-serif-medium" android:gravity="center" android:text="高负载" android:textColor="#202331" android:textSize="12sp" />
+                        <TextView android:id="@+id/background_mode_optimized" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="高效" android:textColor="#9DA4B5" android:textSize="12sp" />
+                    </LinearLayout>
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:fontFamily="sans-serif-medium"
+                            android:text="歌词字号"
+                            android:textColor="#F7F7FA"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:id="@+id/font_size_value"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="100%"
+                            android:textColor="#F7F7FA"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+                    <SeekBar
+                        android:id="@+id/seek_font_size"
+                        android:layout_width="match_parent"
+                        android:layout_height="34dp"
+                        android:layout_marginTop="3dp"
+                        android:max="115"
+                        android:progress="65"
+                        android:progressBackgroundTint="#39404F"
+                        android:progressTint="#FA2D48"
+                        android:splitTrack="false"
+                        android:thumbTint="#F7F7FA" />
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="小"
+                            android:textColor="#767E90"
+                            android:textSize="10sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="大"
+                            android:textColor="#767E90"
+                            android:textSize="10sp" />
+                    </LinearLayout>
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="歌词颜色"
+                        android:textColor="#F7F7FA"
+                        android:textSize="14sp" />
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="40dp"
+                        android:layout_marginTop="7dp"
+                        android:background="@drawable/bg_ui_pill"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:padding="4dp">
+
+                        <TextView
+                            android:id="@+id/lyric_color_white"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:gravity="center"
+                            android:text="● 白"
+                            android:textColor="#FFFFFF"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/lyric_color_blue"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:gravity="center"
+                            android:text="● 蓝"
+                            android:textColor="#9FD8FF"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/lyric_color_black"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:gravity="center"
+                            android:text="● 黑"
+                            android:textColor="#AEB3BF"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/lyric_color_pink"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:gravity="center"
+                            android:text="● 粉"
+                            android:textColor="#FFB6D5"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="38dp"
+                        android:layout_marginTop="7dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+                        <TextView
+                            android:id="@+id/lyric_stroke"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="2"
+                            android:background="@drawable/bg_ui_reading_option"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:fontFamily="sans-serif-medium"
+                            android:gravity="center"
+                            android:text="描边"
+                            android:textColor="@color/reading_option_text"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:id="@+id/lyric_color_custom"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_marginStart="6dp"
+                            android:layout_weight="8"
+                            android:background="@drawable/bg_ui_pill"
+                            android:fontFamily="sans-serif-medium"
+                            android:gravity="center"
+                            android:text="无级调色 · #FFFFFF"
+                            android:textColor="#F7F7FA"
+                            android:textSize="14sp" />
+                    </LinearLayout>
+                </LinearLayout>
+            </FrameLayout>
         </LinearLayout>
 
         <LinearLayout
@@ -397,78 +578,18 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:fontFamily="sans-serif-medium"
-                    android:text="歌词设置"
+                    android:text="通用歌词设置"
                     android:textColor="#FFFFFF"
                     android:textSize="18sp" />
             </LinearLayout>
 
-            <LinearLayout
+            <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:fontFamily="sans-serif-medium"
-                    android:text="歌词字号"
-                    android:textColor="#F7F7FA"
-                    android:textSize="14sp" />
-
-                <TextView
-                    android:id="@+id/font_size_value"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="100%"
-                    android:textColor="#F7F7FA"
-                    android:textSize="11sp" />
-            </LinearLayout>
-
-            <SeekBar
-                android:id="@+id/seek_font_size"
-                android:layout_width="match_parent"
-                android:layout_height="34dp"
                 android:layout_marginTop="3dp"
-                android:max="115"
-                android:progress="65"
-                android:progressBackgroundTint="#39404F"
-                android:progressTint="#FA2D48"
-                android:splitTrack="false"
-                android:thumbTint="#F7F7FA" />
-
-            <Button
-                android:id="@+id/btn_add_quick_tile"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/bg_ui_pill"
-                android:text="添加下拉快捷磁贴"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="小"
-                    android:textColor="#767E90"
-                    android:textSize="10sp" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="大"
-                    android:textColor="#767E90"
-                    android:textSize="10sp" />
-            </LinearLayout>
+                android:text="展开与收起共用以下设置"
+                android:textColor="#7F8798"
+                android:textSize="11sp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -545,98 +666,6 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
                 android:fontFamily="sans-serif-medium"
-                android:text="歌词颜色"
-                android:textColor="#F7F7FA"
-                android:textSize="14sp" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="40dp"
-                android:layout_marginTop="7dp"
-                android:background="@drawable/bg_ui_pill"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:padding="4dp">
-
-                <TextView
-                    android:id="@+id/lyric_color_white"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:text="● 白"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:id="@+id/lyric_color_blue"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:text="● 蓝"
-                    android:textColor="#9FD8FF"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:id="@+id/lyric_color_black"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:text="● 黑"
-                    android:textColor="#AEB3BF"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:id="@+id/lyric_color_pink"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:text="● 粉"
-                    android:textColor="#FFB6D5"
-                    android:textSize="12sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="38dp"
-                android:layout_marginTop="7dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-                <TextView
-                    android:id="@+id/lyric_stroke"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="2"
-                    android:background="@drawable/bg_ui_reading_option"
-                    android:gravity="center"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:fontFamily="sans-serif-medium"
-                    android:text="描边"
-                    android:textColor="@color/reading_option_text"
-                    android:textSize="14sp" />
-                <TextView
-                    android:id="@+id/lyric_color_custom"
-                    android:layout_width="0dp"
-                    android:layout_weight="8"
-                    android:layout_marginStart="6dp"
-                    android:layout_height="38dp"
-                    android:background="@drawable/bg_ui_pill"
-                    android:fontFamily="sans-serif-medium"
-                    android:gravity="center"
-                    android:text="无级调色 · #FFFFFF"
-                    android:textColor="#F7F7FA"
-                    android:textSize="14sp" />
-            </LinearLayout>
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:fontFamily="sans-serif-medium"
                 android:text="外语歌词"
                 android:textColor="#F7F7FA"
                 android:textSize="14sp" />
@@ -682,13 +711,6 @@
                     android:textSize="12sp" />
 
             </LinearLayout>
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="5dp"
-                android:text="点击“发音”独立开关发音；显示歌词源提供的罗马音／读音，无数据时保留原歌词"
-                android:textColor="#9CA3AF"
-                android:textSize="11sp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -700,7 +722,7 @@
                     android:id="@+id/pronunciation_enabled"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_weight="2"
+                    android:layout_weight="1"
                     android:background="@drawable/bg_ui_reading_option"
                     android:gravity="center"
                     android:clickable="true"
@@ -708,18 +730,60 @@
                     android:fontFamily="sans-serif-medium"
                     android:text="发音"
                     android:textColor="@color/reading_option_text"
-                    android:textSize="14sp" />
-                <Button
-                    android:id="@+id/btn_supplement_translation"
-                    style="@style/SettingsAction"
+                    android:textSize="12sp" />
+                <TextView
+                    android:id="@+id/pronunciation_paired"
                     android:layout_width="0dp"
-                    android:layout_weight="8"
+                    android:layout_height="match_parent"
                     android:layout_marginStart="6dp"
-                    android:layout_height="38dp"
-                    android:background="@drawable/bg_ui_pill"
-                    android:text="补充翻译 · 语言包与 API"
-                    android:textColor="#F7F7FA" />
+                    android:layout_weight="1.6"
+                    android:background="@drawable/bg_ui_reading_option"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:text="逐字对应发音"
+                    android:textColor="@color/reading_option_text"
+                    android:textSize="12sp" />
+                <TextView
+                    android:id="@+id/japanese_furigana"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1.4"
+                    android:background="@drawable/bg_ui_reading_option"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:text="日语平假名"
+                    android:textColor="@color/reading_option_text"
+                    android:textSize="12sp" />
             </LinearLayout>
+
+            <TextView
+                android:id="@+id/compact_lock_touch_through"
+                android:layout_width="match_parent"
+                android:layout_height="38dp"
+                android:layout_marginTop="7dp"
+                android:background="@drawable/bg_ui_reading_option"
+                android:clickable="true"
+                android:focusable="true"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:text="锁定触摸穿透"
+                android:textColor="@color/reading_option_text"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btn_supplement_translation"
+                style="@style/SettingsAction"
+                android:layout_width="match_parent"
+                android:layout_height="38dp"
+                android:layout_marginTop="7dp"
+                android:background="@drawable/bg_ui_pill"
+                android:text="补充翻译 · 语言包与 API"
+                android:textColor="#F7F7FA" />
 
             <TextView
                 android:layout_width="match_parent"
@@ -729,6 +793,16 @@
                 android:text="字号、颜色、偏移与翻译设置会实时应用"
                 android:textColor="#626A7C"
                 android:textSize="10sp" />
+
+            <Button
+                android:id="@+id/btn_add_quick_tile"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_ui_pill"
+                android:text="添加下拉快捷磁贴"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp" />
         </LinearLayout>
 
         <TextView

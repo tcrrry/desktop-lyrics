@@ -2,7 +2,8 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const assert=require('node:assert/strict');
 const html=fs.readFileSync('app/src/main/assets/lyrics_overlay.html','utf8');
-const context={translationMode:'bilingual',pronunciationEnabled:false};
+const context={translationMode:'bilingual',pronunciationEnabled:false,
+  pairedPronunciationEnabled:true,japaneseFuriganaEnabled:true};
 vm.createContext(context);
 vm.runInContext(html.slice(html.indexOf('    const escapeHtml ='),html.indexOf('    function formatTime(')),context);
 vm.runInContext(html.slice(html.indexOf('    function parseLrc('),html.indexOf('    function renderLyrics(')),context);
@@ -30,4 +31,27 @@ assert.equal(context.compactSupplement(aligned[0]),'');
 context.pronunciationEnabled=true;
 assert.match(context.lineHtml({text:'君',pronunciation:'<img src=x onerror=alert(1)>'}),/&lt;img/);
 assert.ok(!context.lineHtml({text:'君',pronunciation:'<img src=x onerror=alert(1)>'}).includes('<img'));
-console.log('PASS: aligned readings, missing data, independent translation modes, compact supplements, HTML escaping');
+context.translationMode='bilingual';
+const timedRuby={
+  text:'未来へ',
+  words:[{text:'未'},{text:'来へ'}],
+  furigana:[[0,2,'みらい']]
+};
+const rubyHtml=context.originalLyricHtml(timedRuby,'compact-word');
+assert.match(rubyHtml,/<ruby[^>]*>.*data-word="0"[^>]*>未<\/span>.*data-word="1"[^>]*>来<\/span><rt>みらい<\/rt><\/ruby>/);
+assert.match(rubyHtml,/data-word="1" data-from="1" data-to="2">へ<\/span>/);
+timedRuby.pairedPronunciation=[[0,2,'mi ra i'],[2,3,'e']];
+timedRuby.pronunciation='mi ra i e';
+const pairedHtml=context.lineHtml(timedRuby);
+assert.match(pairedHtml,/lyric-pair-reading">mi ra i<\/span><span><ruby/);
+assert.doesNotMatch(pairedHtml,/class="line-pronunciation"/);
+context.pronunciationEnabled=false;
+assert.match(context.originalLyricHtml(timedRuby,'word'),/<rt>みらい<\/rt>/);
+assert.doesNotMatch(context.originalLyricHtml(timedRuby,'word'),/lyric-pair-reading/);
+context.pronunciationEnabled=true;
+context.pairedPronunciationEnabled=false;
+assert.match(context.lineHtml(timedRuby),/line-pronunciation">mi ra i e/);
+assert.match(context.lineHtml(timedRuby),/<rt>みらい<\/rt>/);
+context.japaneseFuriganaEnabled=false;
+assert.doesNotMatch(context.originalLyricHtml(timedRuby,'word'),/<ruby/);
+console.log('PASS: pronunciation, translation, timed Ruby across token boundaries and HTML escaping');

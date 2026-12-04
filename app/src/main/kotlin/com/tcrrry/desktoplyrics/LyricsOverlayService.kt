@@ -15,6 +15,7 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
+import android.icu.text.Transliterator
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
@@ -50,7 +51,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
@@ -83,6 +86,8 @@ class LyricsOverlayService : Service() {
     private var rotateButton: TextView? = null
     private var scaleButton: TextView? = null
     private var closeButton: TextView? = null
+    private var compactLockButton: TextView? = null
+    private var compactWindowActions: LinearLayout? = null
     private var webView: WebView? = null
     private var windowParams: WindowManager.LayoutParams? = null
     private var webReady = false
@@ -90,6 +95,8 @@ class LyricsOverlayService : Service() {
     private var overlayWebHost: ViewGroup? = null
     private var singleTap: Runnable? = null
     private var compact = false
+    private var compactLocked = false
+    private var compactLockTouchThrough = false
     private val hideCompactControls = Runnable {
         if (compact) chromeBar?.animate()?.alpha(0f)?.setDuration(350)?.withEndAction {
             if (compact && chromeBar?.alpha == 0f) chromeBar?.visibility = View.INVISIBLE
@@ -127,10 +134,14 @@ class LyricsOverlayService : Service() {
     private var pendingSnapshot: JSONObject? = null
     private var cachedArtworkKey = ""
     private var cachedArtworkDataUrl = ""
+    private var lastDeliveredArtworkKey = ""
+    private var lastDeliveredArtworkDataUrl = ""
+    private var currentPreferredRefreshRate = 0f
     private var snapshotScheduled = false
     private var closeBlockedUntilElapsedMs = 0L
     @Volatile private var latestLyricsRequestId = 0
     private var supplementJob: kotlinx.coroutines.Job? = null
+    private var furiganaJob: kotlinx.coroutines.Job? = null
     private var supplementGeneration = 0
     private val supplements by lazy { SupplementTranslation(this) }
 
@@ -167,6 +178,9 @@ class LyricsOverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        migrateOverlayPreferences(prefs)
+        compactLocked = prefs.getBoolean(PREF_COMPACT_LOCKED, false)
+        compactLockTouchThrough = prefs.getBoolean(PREF_COMPACT_LOCK_TOUCH_THROUGH, false)
         instance = this
         isRunning = true
         announceOverlayState()
@@ -209,6 +223,28 @@ class LyricsOverlayService : Service() {
             syncActiveVisualPreferences(displayedVisualTargetIsCompact())
             applyReadingOptions()
             return START_STICKY
+        }
+        if (intent?.action == ACTION_UNLOCK_COMPACT) {
+            compactLocked = false
+            prefs.edit().putBoolean(PREF_COMPACT_LOCKED, false).apply()
+            refreshCompactLock()
+            revealCompactControls()
+            return if (overlayRoot != null) START_STICKY else START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_SET_LOCK_TOUCH_THROUGH) {
+            compactLockTouchThrough = prefs.getBoolean(PREF_COMPACT_LOCK_TOUCH_THROUGH, false)
+            updateCompactTouchThrough()
+            if (compact && compactLocked) {
+                if (compactLockTouchThrough) {
+                    mainHandler.removeCallbacks(hideCompactControls)
+                    chromeBar?.animate()?.cancel()
+                    chromeBar?.alpha = 0f
+                    chromeBar?.visibility = View.INVISIBLE
+                } else {
+                    revealCompactControls()
+                }
+            }
+            return if (overlayRoot != null) START_STICKY else START_NOT_STICKY
         }
         if (intent?.action == ACTION_STOP) {
             stopSelf()
@@ -357,7 +393,11 @@ class LyricsOverlayService : Service() {
         rotateButton = null
         scaleButton = null
         closeButton = null
+        compactLockButton = null
+        compactWindowActions = null
         isRunning = false
+        isCompactLockedActive = false
+        isCompactTouchThroughActive = false
         announceOverlayState()
         super.onDestroy()
     }
@@ -380,6 +420,51 @@ class LyricsOverlayService : Service() {
     }
 
     private inner class LyricsJavascriptBridge {
+        @JavascriptInterface
+        fun annotateJapanese(requestId: Int, payload: String, useKana: Boolean, usePairs: Boolean) {
+            if (payload.length > 430_000) return
+            mainHandler.post {
+                furiganaJob?.cancel()
+                furiganaJob = lyricsScope.launch {
+                    val input = runCatching { JSONArray(payload) }.getOrNull() ?: return@launch
+                    val rows = List(input.length().coerceAtMost(600)) { input.optJSONArray(it) }
+                    val lines = rows.map { it?.optString(0).orEmpty().take(600) }
+                    if (!JapaneseFurigana.isJapanese(lines)) return@launch
+                    val transliterator = if ((usePairs || useKana) && Build.VERSION.SDK_INT >= 29) runCatching {
+                        Transliterator.getInstance("Katakana-Latin")
+                    }.getOrNull() else null
+                    fun encode(readings: List<JapaneseFurigana.Reading>) = JSONArray().apply {
+                        readings.forEach { reading ->
+                            put(JSONArray().put(reading.start).put(reading.end).put(reading.text))
+                        }
+                    }
+                    val result = JSONObject()
+                    lines.forEachIndexed { index, line ->
+                        if (!isActive) return@launch
+                        val pronunciation = rows[index]?.optString(1).orEmpty().take(900)
+                        val aligned = if (Build.VERSION.SDK_INT >= 29 && transliterator != null && pronunciation.isNotBlank()) {
+                            runCatching {
+                                JapaneseFurigana.alignRomaji(line, pronunciation, transliterator::transliterate)
+                            }.getOrDefault(emptyList())
+                        } else emptyList()
+                        val readings = if (useKana) runCatching {
+                            JapaneseFurigana.annotate(line, aligned)
+                        }.getOrDefault(emptyList()) else emptyList()
+                        val paired = if (usePairs) aligned else emptyList()
+                        if (readings.isNotEmpty() || paired.isNotEmpty()) {
+                            result.put(index.toString(), JSONObject()
+                                .put("kana", encode(readings)).put("romaji", encode(paired)))
+                        }
+                    }
+                    if (result.length() > 0 && isActive) mainHandler.post {
+                        if (webReady) webView?.evaluateJavascript(
+                            "window.LobstaOverlay.receiveFurigana($requestId,$result);", null
+                        )
+                    }
+                }
+            }
+        }
+
         @JavascriptInterface
         fun lyricSourceOffset(identity: String, source: String, title: String, artist: String): Int {
             val safeIdentity = identity.trim().take(600)
@@ -613,7 +698,7 @@ class LyricsOverlayService : Service() {
         }
     }
 
-    private fun startAsForeground() {
+    private fun buildForegroundNotification(): android.app.Notification {
         val openIntent = Intent(this, MainActivity::class.java)
         val openPendingIntent = PendingIntent.getActivity(
             this,
@@ -628,17 +713,47 @@ class LyricsOverlayService : Service() {
             stopIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+        val lockedActive = compact && compactLocked && fullscreenHost == null
+        val touchThroughActive = lockedActive && compactLockTouchThrough
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle("${getString(R.string.app_name)} 正在监听")
-            .setContentText("本地实时同步当前媒体会话")
+            .setContentText(
+                when {
+                    touchThroughActive -> "收起小窗已锁定（触摸穿透），点下方解锁"
+                    lockedActive -> "收起小窗已锁定，可轻点小窗或点下方解锁"
+                    else -> "本地实时同步当前媒体会话"
+                }
+            )
             .setContentIntent(openPendingIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .addAction(0, "关闭悬浮窗", stopPendingIntent)
-            .build()
+        if (lockedActive) {
+            val unlockIntent = Intent(this, LyricsOverlayService::class.java).apply {
+                action = ACTION_UNLOCK_COMPACT
+            }
+            val unlockPendingIntent = PendingIntent.getService(
+                this,
+                2,
+                unlockIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(0, "解锁小窗", unlockPendingIntent)
+        }
+        return builder.addAction(0, "关闭悬浮窗", stopPendingIntent).build()
+    }
+
+    private fun updateForegroundNotification() {
+        if (!isRunning) return
+        runCatching {
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.notify(NOTIFICATION_ID, buildForegroundNotification())
+        }
+    }
+
+    private fun startAsForeground() {
+        val notification = buildForegroundNotification()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
@@ -724,7 +839,8 @@ class LyricsOverlayService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
-                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                (if (compact && compactLocked && compactLockTouchThrough) WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else 0),
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -813,6 +929,66 @@ class LyricsOverlayService : Service() {
         }
         closeButton = closeControl
 
+        val lockControl = chromeButton("") {
+            if (compact) {
+                compactLocked = !compactLocked
+                prefs.edit().putBoolean(PREF_COMPACT_LOCKED, compactLocked).apply()
+                refreshCompactLock()
+                if (compactLocked && compactLockTouchThrough) {
+                    mainHandler.removeCallbacks(hideCompactControls)
+                    chromeBar?.animate()?.cancel()
+                    chromeBar?.alpha = 0f
+                    chromeBar?.visibility = View.INVISIBLE
+                    android.widget.Toast.makeText(
+                        this,
+                        "小窗已锁定并穿透触摸，可在通知栏或应用内解锁",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    revealCompactControls()
+                }
+            }
+        }.apply {
+            val slop = ViewConfiguration.get(context).scaledTouchSlop
+            var acceptedTap = false
+            var downX = 0f
+            var downY = 0f
+            setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = event.x
+                        downY = event.y
+                        acceptedTap = true
+                        view.isPressed = true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (kotlin.math.abs(event.x - downX) > slop || kotlin.math.abs(event.y - downY) > slop) {
+                            acceptedTap = false
+                            view.isPressed = false
+                        }
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        view.isPressed = false
+                        if (acceptedTap && event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout() &&
+                            kotlin.math.abs(event.x - downX) <= slop &&
+                            kotlin.math.abs(event.y - downY) <= slop &&
+                            event.x in 0f..view.width.toFloat() && event.y in 0f..view.height.toFloat()
+                        ) {
+                            view.performClick()
+                        }
+                        acceptedTap = false
+                    }
+                    MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                        acceptedTap = false
+                        view.isPressed = false
+                    }
+                }
+                true
+            }
+        }
+        compactLockButton = lockControl
+        compactWindowActions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
         val resizeButton = chromeButton("") {
             val pending = singleTap
             if (pending != null) {
@@ -838,13 +1014,35 @@ class LyricsOverlayService : Service() {
         }
         rotateButton = rotateControl
 
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
         val dragTouch = object : View.OnTouchListener {
             var downRawX = 0f
             var downRawY = 0f
             var downX = 0
             var downY = 0
+            var lockedTap = false
 
             override fun onTouch(view: View, event: MotionEvent): Boolean {
+                if (compact && compactLocked) {
+                    val withinTap = kotlin.math.abs(event.rawX - downRawX) <= touchSlop &&
+                        kotlin.math.abs(event.rawY - downRawY) <= touchSlop
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            downRawX = event.rawX
+                            downRawY = event.rawY
+                            lockedTap = true
+                        }
+                        MotionEvent.ACTION_MOVE -> lockedTap = lockedTap && withinTap
+                        MotionEvent.ACTION_UP -> {
+                            if (lockedTap && withinTap &&
+                                event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout()
+                            ) revealCompactControls()
+                            lockedTap = false
+                        }
+                        MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> lockedTap = false
+                    }
+                    return true
+                }
                 val lp = windowParams ?: return false
                 if (compact) {
                     if (event.actionMasked == MotionEvent.ACTION_DOWN) revealCompactControls(false)
@@ -879,7 +1077,6 @@ class LyricsOverlayService : Service() {
         }
         dragArea.setOnTouchListener(dragTouch)
 
-        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
         resizeButton.setOnTouchListener(object : View.OnTouchListener {
             var downRawX = 0f
             var downRawY = 0f
@@ -931,6 +1128,10 @@ class LyricsOverlayService : Service() {
                             cancelLongPress()
                         }
                         if (!resizing) return true
+                        val oldX = lp.x
+                        val oldY = lp.y
+                        val oldWidth = lp.width
+                        val oldHeight = lp.height
                         val safe = currentSafeDisplayBounds()
                         if (overlayRotated) {
                             // The logical top/right resize corner becomes the physical
@@ -957,8 +1158,10 @@ class LyricsOverlayService : Service() {
                                 .coerceIn(minimumHeight, maximumHeight)
                             lp.y = bottomEdge - lp.height
                         }
-                        applyOverlayRotationLayout()
-                        overlayRoot?.let { windowManager.updateViewLayout(it, lp) }
+                        if (lp.width != oldWidth || lp.height != oldHeight) applyOverlayRotationLayout()
+                        if (lp.x != oldX || lp.y != oldY || lp.width != oldWidth || lp.height != oldHeight) {
+                            overlayRoot?.let { windowManager.updateViewLayout(it, lp) }
+                        }
                         return true
                     }
                     MotionEvent.ACTION_UP -> {
@@ -1019,17 +1222,24 @@ class LyricsOverlayService : Service() {
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     webReady = true
+                    lastDeliveredArtworkKey = ""
+                    lastDeliveredArtworkDataUrl = ""
                     applyFontScale(fontScalePercent, adjustCompactHeight = false)
                     applyLyricColor()
                     applyLyricOffset()
                     applyTranslationMode()
                     evaluateJavascript(
-                        "window.LobstaOverlay && window.LobstaOverlay.setCompact($compact);",
+                        "window.LobstaOverlay?.reserveCompactLockSpace();window.LobstaOverlay?.setCompact($compact);",
                         null
                     )
                     applyHorizontalWebLayout()
                     applyBackgroundMode()
-                    pendingSnapshot?.let { deliverToWeb(it) } ?: scheduleSnapshot()
+                    val pending = pendingSnapshot
+                    if (pending != null && !pending.optBoolean("coverUnchanged", false)) {
+                        deliverToWeb(pending)
+                    } else {
+                        scheduleSnapshot()
+                    }
                 }
             }
             loadUrl("file:///android_asset/lyrics_overlay.html")
@@ -1060,6 +1270,8 @@ class LyricsOverlayService : Service() {
         overlayWebHost = player.parent as? ViewGroup
         overlayWebHost?.removeView(player)
         fullscreenHost = host
+        updateOverlayRefreshRate(false)
+        updateCompactTouchThrough()
         overlayRoot?.visibility = View.GONE
         host.addView(player, FrameLayout.LayoutParams(-1, -1))
         syncActiveVisualPreferences(false)
@@ -1091,6 +1303,8 @@ class LyricsOverlayService : Service() {
         }
         fullscreenHost = null
         overlayWebHost = null
+        updateOverlayRefreshRate(currentController?.playbackState?.state == PlaybackState.STATE_PLAYING)
+        updateCompactTouchThrough()
         applyHorizontalWebLayout()
         overlayRoot?.visibility = View.VISIBLE
         val size = currentDisplaySize()
@@ -1151,7 +1365,6 @@ class LyricsOverlayService : Service() {
         val lp = windowParams ?: return
         content.layoutParams = rotatedContentLayoutParams(lp.width, lp.height, overlayRotated)
         content.rotation = if (overlayRotated) 90f else 0f
-        content.requestLayout()
     }
 
     private fun fittedLogicalOverlaySize(
@@ -1421,16 +1634,16 @@ class LyricsOverlayService : Service() {
     private fun applyReadingOptions() {
         val stroke = lyricStrokeEnabled
         val pronunciation = prefs.getBoolean(PREF_PRONUNCIATION_ENABLED, false)
+        val paired = prefs.getBoolean(PREF_PRONUNCIATION_PAIRED, true)
+        val kana = prefs.getBoolean(PREF_JAPANESE_FURIGANA, false)
         webView?.evaluateJavascript(
             "window.LobstaOverlay && (window.LobstaOverlay.setLyricStroke($stroke), " +
-                "window.LobstaOverlay.setPronunciationEnabled($pronunciation));", null
+                "window.LobstaOverlay.setReadingOptions($pronunciation,$paired,$kana));", null
         )
     }
 
     private fun syncActiveVisualPreferences(targetCompact: Boolean) {
-        lyricStrokeEnabled = prefs.getBoolean(
-            if (targetCompact) PREF_LYRIC_STROKE_COMPACT else PREF_LYRIC_STROKE, false
-        )
+        lyricStrokeEnabled = prefs.getBoolean(strokePreferenceKey(targetCompact), false)
         backgroundMode = if (targetCompact) compactBackgroundMode else expandedBackgroundMode
         fontScalePercent = if (targetCompact) compactFontScalePercent else expandedFontScalePercent
         lyricColor = if (targetCompact) compactLyricColor else expandedLyricColor
@@ -1552,14 +1765,6 @@ class LyricsOverlayService : Service() {
         )
     }
 
-    private fun normalizedBackgroundMode(value: String?): String = when (value) {
-        BACKGROUND_TRANSPARENT -> BACKGROUND_TRANSPARENT
-        BACKGROUND_LOW -> BACKGROUND_LOW
-        BACKGROUND_MEDIUM -> BACKGROUND_MEDIUM
-        BACKGROUND_HIGH -> BACKGROUND_HIGH
-        else -> BACKGROUND_DEFAULT
-    }
-
     private fun normalizedLyricColor(value: String?): String {
         val normalized = value.orEmpty().uppercase(Locale.ROOT)
         return if (Regex("^#[0-9A-F]{6}$").matches(normalized)) normalized else LYRIC_COLOR_DEFAULT
@@ -1576,8 +1781,7 @@ class LyricsOverlayService : Service() {
 
     private fun updateControlLayout(isCompact: Boolean) {
         val chrome = chromeBar ?: return
-        revealCompactControls()
-        chrome.orientation = if (isCompact) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        chrome.orientation = LinearLayout.HORIZONTAL
         chrome.gravity = Gravity.CENTER
         scaleButton?.let {
             setChromeIcon(
@@ -1591,9 +1795,16 @@ class LyricsOverlayService : Service() {
         }
 
         chrome.removeAllViews()
+        compactWindowActions?.removeAllViews()
         if (isCompact) {
-            scaleButton?.let(chrome::addView)
-            closeButton?.let(chrome::addView)
+            compactWindowActions?.let { actions ->
+                scaleButton?.let(actions::addView)
+                closeButton?.let(actions::addView)
+                chrome.addView(actions, LinearLayout.LayoutParams(dp(26), ViewGroup.LayoutParams.MATCH_PARENT))
+            }
+            compactLockButton?.let {
+                chrome.addView(it, LinearLayout.LayoutParams(dp(30), ViewGroup.LayoutParams.MATCH_PARENT))
+            }
         } else {
             rotateButton?.let(chrome::addView)
             chrome.addView(
@@ -1610,7 +1821,7 @@ class LyricsOverlayService : Service() {
 
         val params = (chrome.layoutParams as? FrameLayout.LayoutParams)
             ?: FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28))
-        params.width = if (isCompact) dp(26) else ViewGroup.LayoutParams.WRAP_CONTENT
+        params.width = if (isCompact) dp(56) else ViewGroup.LayoutParams.WRAP_CONTENT
         params.height = if (isCompact) ViewGroup.LayoutParams.MATCH_PARENT else dp(32)
         params.gravity = if (isCompact) {
             Gravity.END or Gravity.CENTER_VERTICAL
@@ -1623,6 +1834,7 @@ class LyricsOverlayService : Service() {
         if (isCompact) {
             closeButton?.translationX = dp(3).toFloat()
             scaleButton?.translationX = dp(3).toFloat()
+            compactLockButton?.setPadding(dp(6), 0, 0, 0)
             closeButton?.layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 0,
@@ -1641,6 +1853,15 @@ class LyricsOverlayService : Service() {
             closeButton?.layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
             scaleButton?.layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
         }
+        refreshCompactLock()
+        if (isCompact && compactLocked && compactLockTouchThrough) {
+            mainHandler.removeCallbacks(hideCompactControls)
+            chromeBar?.animate()?.cancel()
+            chromeBar?.alpha = 0f
+            chromeBar?.visibility = View.INVISIBLE
+        } else {
+            revealCompactControls()
+        }
         chrome.requestLayout()
 
         dragTouchArea?.let { area ->
@@ -1657,6 +1878,43 @@ class LyricsOverlayService : Service() {
             area.layoutParams = areaParams
             area.requestLayout()
         }
+    }
+
+    private fun updateCompactTouchThrough() {
+        val lockedActive = compact && compactLocked && fullscreenHost == null
+        val touchThroughActive = lockedActive && compactLockTouchThrough
+        isCompactLockedActive = lockedActive
+        isCompactTouchThroughActive = touchThroughActive
+        val lp = windowParams
+        val root = overlayRoot
+        if (lp != null && root != null) {
+            val hadFlag = (lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0
+            if (hadFlag != touchThroughActive) {
+                lp.flags = if (touchThroughActive) {
+                    lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                } else {
+                    lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+                }
+                runCatching { windowManager.updateViewLayout(root, lp) }
+            }
+        }
+        updateForegroundNotification()
+        announceOverlayState()
+    }
+
+    private fun refreshCompactLock() {
+        compactLockButton?.apply {
+            visibility = if (compact) View.VISIBLE else View.GONE
+            contentDescription = if (compactLocked) "解锁收缩窗口" else "锁定收缩窗口"
+            setChromeIcon(this, if (compactLocked) R.drawable.ic_overlay_lock else R.drawable.ic_overlay_unlock)
+            isSelected = compactLocked
+        }
+        compactWindowActions?.visibility = if (compactLocked) View.INVISIBLE else View.VISIBLE
+        if (compact && compactLocked) {
+            singleTap?.let(mainHandler::removeCallbacks)
+            singleTap = null
+        }
+        updateCompactTouchThrough()
     }
 
     private fun startMediaMonitor() {
@@ -1774,12 +2032,41 @@ class LyricsOverlayService : Service() {
     private fun dispatchSnapshot() {
         val controller = currentController
         val snapshot = if (controller == null) {
+            updateOverlayRefreshRate(false)
             JSONObject().put("hasSession", false).put("permissionRequired", false)
         } else {
             buildSnapshot(controller)
         }
         pendingSnapshot = snapshot
         deliverToWeb(snapshot)
+    }
+
+    private fun peakDisplayRefreshRate(): Float {
+        val display = overlayRoot?.display
+            ?: (getSystemService(Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager)
+                ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+            ?: return 0f
+        val activeMode = display.mode ?: return 0f
+        var peak = activeMode.refreshRate
+        for (mode in display.supportedModes) {
+            if (mode.physicalWidth == activeMode.physicalWidth &&
+                mode.physicalHeight == activeMode.physicalHeight &&
+                mode.refreshRate > peak
+            ) {
+                peak = mode.refreshRate
+            }
+        }
+        return peak
+    }
+
+    private fun updateOverlayRefreshRate(isPlaying: Boolean) {
+        val lp = windowParams ?: return
+        val root = overlayRoot ?: return
+        val targetRate = if (isPlaying && fullscreenHost == null) peakDisplayRefreshRate() else 0f
+        if (kotlin.math.abs(targetRate - currentPreferredRefreshRate) <= 0.5f) return
+        lp.preferredRefreshRate = targetRate
+        currentPreferredRefreshRate = targetRate
+        runCatching { windowManager.updateViewLayout(root, lp) }
     }
 
     private fun buildSnapshot(controller: MediaController): JSONObject {
@@ -1805,7 +2092,15 @@ class LyricsOverlayService : Service() {
         val speed = playback?.playbackSpeed?.toDouble() ?: 0.0
         val actions = playback?.actions ?: 0L
         val position = currentPosition(playback, duration)
-        val artwork = artworkDataUrl(metadata, "$title\u0000$artist\u0000$album")
+        val artworkKey = "$title\u0000$artist\u0000$album"
+        val artwork = artworkDataUrl(metadata, artworkKey)
+        val coverUnchanged = webReady && artwork.isNotEmpty() &&
+            artworkKey == lastDeliveredArtworkKey && artwork == lastDeliveredArtworkDataUrl
+        if (webReady && !coverUnchanged && artwork.isNotEmpty()) {
+            lastDeliveredArtworkKey = artworkKey
+            lastDeliveredArtworkDataUrl = artwork
+        }
+        updateOverlayRefreshRate(state == "playing")
 
         return JSONObject()
             .put("hasSession", title.isNotBlank() || playback != null)
@@ -1829,8 +2124,10 @@ class LyricsOverlayService : Service() {
             .put("canPrevious", actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L)
             .put("canNext", actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L)
             .put("canSeek", actions and PlaybackState.ACTION_SEEK_TO != 0L)
+            .put("stateUpdatedAtElapsedMs", playback?.lastPositionUpdateTime ?: 0L)
             .put("capturedAtMs", System.currentTimeMillis())
-            .put("cover", artwork)
+            .put("cover", if (coverUnchanged) "" else artwork)
+            .put("coverUnchanged", coverUnchanged)
             .put("volumePct", mediaVolumePercent())
     }
 
@@ -1926,6 +2223,8 @@ class LyricsOverlayService : Service() {
             private set
         const val ACTION_START = "com.tcrrry.desktoplyrics.action.START_LYRICS_OVERLAY"
         const val ACTION_STOP = "com.tcrrry.desktoplyrics.action.STOP_LYRICS_OVERLAY"
+        const val ACTION_UNLOCK_COMPACT = "com.tcrrry.desktoplyrics.action.UNLOCK_COMPACT"
+        const val ACTION_SET_LOCK_TOUCH_THROUGH = "com.tcrrry.desktoplyrics.action.SET_LOCK_TOUCH_THROUGH"
         const val ACTION_STATE_CHANGED = "com.tcrrry.desktoplyrics.action.LYRICS_OVERLAY_STATE_CHANGED"
         const val ACTION_SET_BACKGROUND = "com.tcrrry.desktoplyrics.action.SET_LYRICS_BACKGROUND"
         const val ACTION_SET_FONT_SCALE = "com.tcrrry.desktoplyrics.action.SET_LYRICS_FONT_SCALE"
@@ -1945,8 +2244,32 @@ class LyricsOverlayService : Service() {
         const val PREFS_NAME = "lyrics_overlay_prefs"
         const val ACTION_SET_READING_OPTIONS = "com.tcrrry.desktoplyrics.SET_READING_OPTIONS"
         const val PREF_PRONUNCIATION_ENABLED = "pronunciation_enabled_v1"
-        const val PREF_LYRIC_STROKE = "lyric_stroke_v1"
-        const val PREF_LYRIC_STROKE_COMPACT = "lyric_stroke_compact_v1"
+        const val PREF_PRONUNCIATION_PAIRED = "pronunciation_paired_v1"
+        const val PREF_JAPANESE_FURIGANA = "japanese_furigana_v1"
+
+        internal fun migrateOverlayPreferences(prefs: android.content.SharedPreferences) {
+            val editor = prefs.edit()
+            if (!prefs.contains(PREF_JAPANESE_FURIGANA)) {
+                editor.putBoolean(PREF_JAPANESE_FURIGANA, prefs.getBoolean(PREF_PRONUNCIATION_ENABLED, false))
+            }
+            if (!prefs.contains(PREF_BACKGROUND_MODE_COMPACT)) {
+                editor.putString(PREF_BACKGROUND_MODE_COMPACT, prefs.getString(PREF_BACKGROUND_MODE, BACKGROUND_DEFAULT))
+            }
+            if (!prefs.contains(PREF_FONT_SCALE_COMPACT_PERCENT)) {
+                editor.putInt(PREF_FONT_SCALE_COMPACT_PERCENT, prefs.getInt(PREF_FONT_SCALE_PERCENT, FONT_SCALE_DEFAULT_PERCENT))
+            }
+            if (!prefs.contains(PREF_LYRIC_COLOR_COMPACT)) {
+                editor.putString(PREF_LYRIC_COLOR_COMPACT, prefs.getString(PREF_LYRIC_COLOR, LYRIC_COLOR_DEFAULT))
+            }
+            editor.apply()
+        }
+        internal fun strokePreferenceKey(compact: Boolean): String =
+            if (compact) PREF_LYRIC_STROKE_COMPACT else PREF_LYRIC_STROKE
+
+        const val PREF_COMPACT_LOCKED = "compact_touch_locked_v1"
+        const val PREF_COMPACT_LOCK_TOUCH_THROUGH = "compact_lock_touch_through_v1"
+        private const val PREF_LYRIC_STROKE = "lyric_stroke_v1"
+        private const val PREF_LYRIC_STROKE_COMPACT = "lyric_stroke_compact_v1"
         const val PREF_BACKGROUND_MODE = "background_mode"
         const val PREF_BACKGROUND_MODE_COMPACT = "background_mode_compact_v1"
         const val PREF_FONT_SCALE_PERCENT = "font_scale_percent"
@@ -1967,7 +2290,14 @@ class LyricsOverlayService : Service() {
         const val BACKGROUND_LOW = "low"
         const val BACKGROUND_MEDIUM = "medium"
         const val BACKGROUND_HIGH = "high"
+        const val BACKGROUND_OPTIMIZED = "optimized"
         const val BACKGROUND_DEFAULT = BACKGROUND_HIGH
+
+        internal fun normalizedBackgroundMode(value: String?): String = when (value) {
+            BACKGROUND_TRANSPARENT, BACKGROUND_LOW, BACKGROUND_MEDIUM, BACKGROUND_HIGH,
+            BACKGROUND_OPTIMIZED -> value
+            else -> BACKGROUND_DEFAULT
+        }
         const val FONT_SCALE_MIN_PERCENT = 35
         const val FONT_SCALE_MAX_PERCENT = 150
         const val FONT_SCALE_DEFAULT_PERCENT = 100
@@ -1991,6 +2321,14 @@ class LyricsOverlayService : Service() {
 
         @Volatile
         var isRunning: Boolean = false
+            private set
+
+        @Volatile
+        var isCompactLockedActive: Boolean = false
+            private set
+
+        @Volatile
+        var isCompactTouchThroughActive: Boolean = false
             private set
     }
 }

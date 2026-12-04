@@ -1,10 +1,13 @@
 package com.tcrrry.desktoplyrics
 
+import android.animation.ValueAnimator
 import android.app.Dialog
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.ColorDrawable
@@ -16,7 +19,10 @@ import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -33,6 +39,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var btnOverlay: Button
+    private lateinit var btnUnlockCompact: Button
     private lateinit var btnOverlayPermission: Button
     private lateinit var btnListenerPermission: Button
     private lateinit var tvOverlayStatus: TextView
@@ -41,10 +48,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var backgroundModeLow: TextView
     private lateinit var backgroundModeMedium: TextView
     private lateinit var backgroundModeHigh: TextView
+    private lateinit var backgroundModeOptimized: TextView
     private lateinit var settingsTargetExpanded: TextView
     private lateinit var settingsTargetCompact: TextView
+    private lateinit var appearancePages: FrameLayout
+    private lateinit var appearancePage: View
+    private var outgoingAppearancePage: ImageView? = null
     private lateinit var lyricStroke: TextView
-    private lateinit var pronunciationButton: TextView
+    private lateinit var compactLockTouchThroughButton: TextView
+    private lateinit var pronunciationButtons: List<Pair<TextView, String>>
     private lateinit var seekFontSize: SeekBar
     private lateinit var fontSizeValue: TextView
     private lateinit var seekLyricOffset: SeekBar
@@ -66,6 +78,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var versionCheckButton: TextView
     private var availableRelease: UpdateChecker.Release? = null
     private var settingsTargetIsCompact = false
+    private var lastObservedOverlayCompact = false
     private var overlayStateReceiverRegistered = false
 
     private val overlayStateReceiver = object : BroadcastReceiver() {
@@ -92,18 +105,37 @@ class MainActivity : AppCompatActivity() {
         }
 
         lyricStroke = findViewById(R.id.lyric_stroke)
-        pronunciationButton = findViewById(R.id.pronunciation_enabled)
+        compactLockTouchThroughButton = findViewById(R.id.compact_lock_touch_through)
+        LyricsOverlayService.migrateOverlayPreferences(overlayPrefs)
+        pronunciationButtons = listOf(
+            findViewById<TextView>(R.id.pronunciation_enabled) to LyricsOverlayService.PREF_PRONUNCIATION_ENABLED,
+            findViewById<TextView>(R.id.pronunciation_paired) to LyricsOverlayService.PREF_PRONUNCIATION_PAIRED,
+            findViewById<TextView>(R.id.japanese_furigana) to LyricsOverlayService.PREF_JAPANESE_FURIGANA
+        )
         lyricStroke.setOnClickListener {
-            val checked = !overlayPrefs.getBoolean(strokePreferenceKey(), false)
-            overlayPrefs.edit().putBoolean(strokePreferenceKey(), checked).apply()
-            updateOptionPill(lyricStroke, checked, "歌词描边")
+            val key = LyricsOverlayService.strokePreferenceKey(settingsTargetIsCompact)
+            val checked = !overlayPrefs.getBoolean(key, false)
+            overlayPrefs.edit().putBoolean(key, checked).apply()
+            updateStrokeUi()
             refreshReadingOptions()
         }
-        pronunciationButton.setOnClickListener {
-            val checked = !overlayPrefs.getBoolean(LyricsOverlayService.PREF_PRONUNCIATION_ENABLED, false)
-            overlayPrefs.edit().putBoolean(LyricsOverlayService.PREF_PRONUNCIATION_ENABLED, checked).apply()
-            updatePronunciationButton()
-            refreshReadingOptions()
+        compactLockTouchThroughButton.setOnClickListener {
+            val checked = !overlayPrefs.getBoolean(LyricsOverlayService.PREF_COMPACT_LOCK_TOUCH_THROUGH, false)
+            overlayPrefs.edit().putBoolean(LyricsOverlayService.PREF_COMPACT_LOCK_TOUCH_THROUGH, checked).apply()
+            updateLockTouchThroughUi()
+            if (LyricsOverlayService.isRunning) {
+                startService(Intent(this, LyricsOverlayService::class.java).apply {
+                    action = LyricsOverlayService.ACTION_SET_LOCK_TOUCH_THROUGH
+                })
+            }
+        }
+        pronunciationButtons.forEach { (button, key) ->
+            button.setOnClickListener {
+                val checked = !overlayPrefs.getBoolean(key, key == LyricsOverlayService.PREF_PRONUNCIATION_PAIRED)
+                overlayPrefs.edit().putBoolean(key, checked).apply()
+                updateReadingOptionsUi()
+                refreshReadingOptions()
+            }
         }
         findViewById<Button>(R.id.btn_add_quick_tile).setOnClickListener {
             if (Build.VERSION.SDK_INT >= 33) {
@@ -126,6 +158,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         btnOverlay = findViewById(R.id.btn_overlay)
+        btnUnlockCompact = findViewById(R.id.btn_unlock_compact)
         btnOverlayPermission = findViewById(R.id.btn_overlay_permission)
         btnListenerPermission = findViewById(R.id.btn_listener_permission)
         tvOverlayStatus = findViewById(R.id.tv_overlay_status)
@@ -134,8 +167,11 @@ class MainActivity : AppCompatActivity() {
         backgroundModeLow = findViewById(R.id.background_mode_low)
         backgroundModeMedium = findViewById(R.id.background_mode_medium)
         backgroundModeHigh = findViewById(R.id.background_mode_high)
+        backgroundModeOptimized = findViewById(R.id.background_mode_optimized)
         settingsTargetExpanded = findViewById(R.id.settings_target_expanded)
         settingsTargetCompact = findViewById(R.id.settings_target_compact)
+        appearancePages = findViewById(R.id.appearance_pages)
+        appearancePage = findViewById(R.id.appearance_page)
         seekFontSize = findViewById(R.id.seek_font_size)
         fontSizeValue = findViewById(R.id.font_size_value)
         seekLyricOffset = findViewById(R.id.seek_lyric_offset)
@@ -214,6 +250,16 @@ class MainActivity : AppCompatActivity() {
 
             startLyricsOverlay()
         }
+        btnUnlockCompact.setOnClickListener {
+            overlayPrefs.edit().putBoolean(LyricsOverlayService.PREF_COMPACT_LOCKED, false).apply()
+            if (LyricsOverlayService.isRunning) {
+                startService(Intent(this, LyricsOverlayService::class.java).apply {
+                    action = LyricsOverlayService.ACTION_UNLOCK_COMPACT
+                })
+            }
+            updateOverlayUi()
+            btnUnlockCompact.postDelayed({ updateOverlayUi() }, 150)
+        }
 
         backgroundModeTransparent.setOnClickListener {
             setBackgroundMode(LyricsOverlayService.BACKGROUND_TRANSPARENT)
@@ -227,9 +273,14 @@ class MainActivity : AppCompatActivity() {
         backgroundModeHigh.setOnClickListener {
             setBackgroundMode(LyricsOverlayService.BACKGROUND_HIGH)
         }
+        backgroundModeOptimized.setOnClickListener {
+            setBackgroundMode(LyricsOverlayService.BACKGROUND_OPTIMIZED)
+        }
         settingsTargetExpanded.setOnClickListener { setSettingsTarget(false) }
         settingsTargetCompact.setOnClickListener { setSettingsTarget(true) }
 
+        lastObservedOverlayCompact = overlayPrefs.getBoolean("compact", false)
+        settingsTargetIsCompact = lastObservedOverlayCompact
         updateSettingsTargetUi()
         updateBackgroundModeUi()
         updateReadingOptionsUi()
@@ -305,6 +356,11 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (::tvOverlayStatus.isInitialized) {
+            val currentCompact = overlayPrefs.getBoolean("compact", false)
+            if (currentCompact != lastObservedOverlayCompact) {
+                lastObservedOverlayCompact = currentCompact
+                syncSettingsTargetImmediate(currentCompact)
+            }
             updateOverlayUi()
             updateBackgroundModeUi()
             updateReadingOptionsUi()
@@ -329,12 +385,7 @@ class MainActivity : AppCompatActivity() {
         NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
 
     private fun setBackgroundMode(mode: String) {
-        val normalized = when (mode) {
-            LyricsOverlayService.BACKGROUND_LOW -> LyricsOverlayService.BACKGROUND_LOW
-            LyricsOverlayService.BACKGROUND_MEDIUM -> LyricsOverlayService.BACKGROUND_MEDIUM
-            LyricsOverlayService.BACKGROUND_HIGH -> LyricsOverlayService.BACKGROUND_HIGH
-            else -> LyricsOverlayService.BACKGROUND_TRANSPARENT
-        }
+        val normalized = LyricsOverlayService.normalizedBackgroundMode(mode)
         overlayPrefs.edit()
             .putString(backgroundPreferenceKey(), normalized)
             .apply()
@@ -401,25 +452,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateBackgroundModeUi() {
-        val selectedMode = overlayPrefs.getString(
+        val selectedMode = LyricsOverlayService.normalizedBackgroundMode(overlayPrefs.getString(
             backgroundPreferenceKey(),
             expandedBackgroundMode()
-        )
+        ))
 
         listOf(
             backgroundModeTransparent to LyricsOverlayService.BACKGROUND_TRANSPARENT,
             backgroundModeLow to LyricsOverlayService.BACKGROUND_LOW,
             backgroundModeMedium to LyricsOverlayService.BACKGROUND_MEDIUM,
-            backgroundModeHigh to LyricsOverlayService.BACKGROUND_HIGH
+            backgroundModeHigh to LyricsOverlayService.BACKGROUND_HIGH,
+            backgroundModeOptimized to LyricsOverlayService.BACKGROUND_OPTIMIZED
         ).forEach { (option, mode) ->
-            val selected = selectedMode == mode || (
-                selectedMode !in setOf(
-                    LyricsOverlayService.BACKGROUND_TRANSPARENT,
-                    LyricsOverlayService.BACKGROUND_LOW,
-                    LyricsOverlayService.BACKGROUND_MEDIUM,
-                    LyricsOverlayService.BACKGROUND_HIGH
-                ) && mode == LyricsOverlayService.BACKGROUND_DEFAULT
-            )
+            val selected = selectedMode == mode
+            option.isSelected = selected
             option.setBackgroundResource(
                 if (selected) R.drawable.bg_ui_segment_selected else android.R.color.transparent
             )
@@ -637,18 +683,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun strokePreferenceKey(): String = if (settingsTargetIsCompact) {
-        LyricsOverlayService.PREF_LYRIC_STROKE_COMPACT
-    } else LyricsOverlayService.PREF_LYRIC_STROKE
-
     private fun updateReadingOptionsUi() {
-        updateOptionPill(lyricStroke, overlayPrefs.getBoolean(strokePreferenceKey(), false), "歌词描边")
-        updatePronunciationButton()
+        updateStrokeUi()
+        updateLockTouchThroughUi()
+        pronunciationButtons.forEach { (button, key) ->
+            updateOptionPill(button, overlayPrefs.getBoolean(key, key == LyricsOverlayService.PREF_PRONUNCIATION_PAIRED),
+                button.text.toString())
+        }
     }
 
-    private fun updatePronunciationButton() {
-        updateOptionPill(pronunciationButton,
-            overlayPrefs.getBoolean(LyricsOverlayService.PREF_PRONUNCIATION_ENABLED, false), "发音显示")
+    private fun updateLockTouchThroughUi() {
+        updateOptionPill(
+            compactLockTouchThroughButton,
+            overlayPrefs.getBoolean(LyricsOverlayService.PREF_COMPACT_LOCK_TOUCH_THROUGH, false),
+            "锁定触摸穿透"
+        )
+    }
+
+    private fun updateStrokeUi() {
+        val key = LyricsOverlayService.strokePreferenceKey(settingsTargetIsCompact)
+        updateOptionPill(lyricStroke, overlayPrefs.getBoolean(key, false), "歌词描边")
     }
 
     private fun updateOptionPill(button: TextView, checked: Boolean, description: String) {
@@ -667,15 +721,68 @@ class MainActivity : AppCompatActivity() {
 
     private fun setSettingsTarget(compact: Boolean) {
         if (settingsTargetIsCompact == compact) return
+
+        appearancePage.animate().cancel()
+        appearancePage.translationX = 0f
+        outgoingAppearancePage?.let { old ->
+            old.animate().cancel()
+            appearancePages.removeView(old)
+        }
+        outgoingAppearancePage = null
+        val width = appearancePage.width
+        val height = appearancePage.height
+        val previousPage = if (width > 0 && height > 0 && ValueAnimator.areAnimatorsEnabled()) {
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            appearancePage.draw(Canvas(bitmap))
+            ImageView(this).apply {
+                setImageBitmap(bitmap)
+                scaleType = ImageView.ScaleType.FIT_XY
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                layoutParams = FrameLayout.LayoutParams(width, height)
+            }
+        } else null
+
         settingsTargetIsCompact = compact
         updateSettingsTargetUi()
         updateBackgroundModeUi()
-        updateReadingOptionsUi()
         updateFontSizeUi()
         updateLyricColorUi()
+        updateStrokeUi()
+
+        if (previousPage != null) {
+            val slideFromRight = if (appearancePage.layoutDirection == View.LAYOUT_DIRECTION_LTR) compact else !compact
+            val distance = if (slideFromRight) width.toFloat() else -width.toFloat()
+            outgoingAppearancePage = previousPage
+            appearancePages.addView(previousPage)
+            appearancePage.translationX = distance
+            val easing = DecelerateInterpolator(1.35f)
+            previousPage.animate().translationX(-distance).setDuration(250).setInterpolator(easing).withEndAction {
+                appearancePages.removeView(previousPage)
+                if (outgoingAppearancePage === previousPage) outgoingAppearancePage = null
+            }.start()
+            appearancePage.animate().translationX(0f).setDuration(250).setInterpolator(easing).start()
+        }
+    }
+
+    private fun syncSettingsTargetImmediate(compact: Boolean) {
+        appearancePage.animate().cancel()
+        appearancePage.translationX = 0f
+        outgoingAppearancePage?.let { old ->
+            old.animate().cancel()
+            appearancePages.removeView(old)
+        }
+        outgoingAppearancePage = null
+        settingsTargetIsCompact = compact
+        updateSettingsTargetUi()
+        updateBackgroundModeUi()
+        updateFontSizeUi()
+        updateLyricColorUi()
+        updateStrokeUi()
     }
 
     private fun updateSettingsTargetUi() {
+        settingsTargetExpanded.isSelected = !settingsTargetIsCompact
+        settingsTargetCompact.isSelected = settingsTargetIsCompact
         updateSegmentOptions(
             listOf(settingsTargetExpanded to "expanded", settingsTargetCompact to "compact"),
             if (settingsTargetIsCompact) "compact" else "expanded"
@@ -723,7 +830,12 @@ class MainActivity : AppCompatActivity() {
         )
 
         val permissionsReady = listenerGranted && overlayGranted
+        val locked = running && LyricsOverlayService.isCompactLockedActive
+        val touchThrough = running && LyricsOverlayService.isCompactTouchThroughActive
+        btnUnlockCompact.visibility = if (locked) View.VISIBLE else View.GONE
+        btnUnlockCompact.text = if (touchThrough) "解锁收起小窗（当前触摸穿透）" else "解锁收起小窗"
         tvRuntimeBadge.text = when {
+            locked -> "已锁定"
             running -> "运行中"
             permissionsReady -> "准备就绪"
             else -> "待授权"
@@ -748,6 +860,8 @@ class MainActivity : AppCompatActivity() {
         )
 
         tvOverlayStatus.text = when {
+            touchThrough -> "收起小窗已锁定（触摸穿透中），点击下方按钮或在通知栏即可解锁"
+            locked -> "收起小窗已锁定，可轻点悬浮窗唤出解锁按钮，或直接点下方解锁"
             running -> "已运行：系统回调实时同步，歌词进度在本机按帧推进"
             !listenerGranted && !overlayGranted -> "还需要授予“通知使用权”和“悬浮窗权限”"
             !listenerGranted -> "还需要通知使用权（读取第三方 MediaSession）"

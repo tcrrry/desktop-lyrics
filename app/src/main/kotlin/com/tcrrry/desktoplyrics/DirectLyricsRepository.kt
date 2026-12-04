@@ -156,9 +156,11 @@ class DirectLyricsRepository {
             current.none { it.source == source } || current.any { it.source == source && needsEnrichment(it) }
         }.toSet()
         val retried = resolveFromProviders(identity.track, identity.artist, expectedDurationMs, retrySources)
-        val combined = (current + retried + retried.alternatives)
-            .filter { isUsableLyrics(it.lyrics) }
-            .sortedByDescending(::qualityRank).distinctBy { it.source }
+        val combined = CrossSourceBackfill.enrich(
+            (current + retried + retried.alternatives)
+                .filter { isUsableLyrics(it.lyrics) }
+                .sortedByDescending(::qualityRank).distinctBy { it.source }
+        )
         val best = combined.firstOrNull() ?: return direct
         return best.copy(alternatives = combined.drop(1).map { it.copy(alternatives = emptyList()) })
     }
@@ -214,11 +216,13 @@ class DirectLyricsRepository {
         } finally {
             futures.forEach { it.cancel(true) }
         }
-        val ranked = (candidates + available.values.toList())
-            .sortedByDescending(::qualityRank)
-            .distinctBy { it.source }
-            .distinctBy { "${it.source}\u0000${it.lyrics}" }
-            .sortedByDescending(::qualityRank)
+        val ranked = CrossSourceBackfill.enrich(
+            (candidates + available.values.toList())
+                .sortedByDescending(::qualityRank)
+                .distinctBy { it.source }
+                .distinctBy { "${it.source}\u0000${it.lyrics}" }
+                .sortedByDescending(::qualityRank)
+        )
         val primary = ranked.firstOrNull() ?: return Result()
         return primary.copy(alternatives = ranked.drop(1))
     }

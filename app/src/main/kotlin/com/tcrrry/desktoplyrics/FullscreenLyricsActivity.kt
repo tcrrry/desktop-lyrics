@@ -79,6 +79,23 @@ class FullscreenLyricsActivity : AppCompatActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
+        val display = (getSystemService(android.content.Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager)
+            ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+        val activeMode = display?.mode
+        if (activeMode != null) {
+            var peak = activeMode.refreshRate
+            for (mode in display.supportedModes) {
+                if (mode.physicalWidth == activeMode.physicalWidth &&
+                    mode.physicalHeight == activeMode.physicalHeight &&
+                    mode.refreshRate > peak
+                ) {
+                    peak = mode.refreshRate
+                }
+            }
+            window.attributes = window.attributes.apply {
+                preferredRefreshRate = peak
+            }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.attributes = window.attributes.apply {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS

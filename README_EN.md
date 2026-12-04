@@ -40,7 +40,9 @@ Watch on Bilibili: [Desktop Lyrics for Android — Apple Music / Spotify real-ti
 - Color presets, a full RGB color picker, and a ±5-second lyric timing offset remembered separately for each track and lyrics source
 - Untimed plain lyrics remain usable with a clear label and smooth progress-based scrolling
 - Optional on-device translation with downloadable ML Kit language packs, plus editable DeepSeek, GLM, Gemini, or custom Chat Completions-compatible API profiles
-- Transparent, low-load, medium-load, and high-load album-color backgrounds; medium load throttles only the animated background, not word highlighting
+- Compact overlay supports lock/unlock (with an optional "Lock touch-through" toggle in general settings and notification quick unlock), plus high-refresh display voting and unified spring-based smooth lyric scrolling across all background modes
+- Improved Japanese furigana alignment and safe cross-source auxiliary translation/pronunciation backfill
+- Transparent, Low-load, Medium-load, Efficient (`高效`), and High-load album-color backgrounds; Efficient combines Oklab quadrant palette extraction with a silky fluid shader and smart framerate throttling
 - Media volume plus responsive playback controls and marquee information pills for narrow overlays
 - A minimum width of roughly one third of the screen, with seamless marquee titles
 - Keeps the screen awake while the overlay is visible and releases that behavior when closed
@@ -48,7 +50,7 @@ Watch on Bilibili: [Desktop Lyrics for Android — Apple Music / Spotify real-ti
 - Tap the source pill to cycle providers, double-tap to rematch the current provider and remember the selected recording, or long-press to restore automatic matching; a failed rematch keeps the current lyrics
 - Manage remembered lyric choices by song, search the history, preview QQ Music, NetEase, and LRCLIB versions, choose a result, restore the initial match, or clear the complete matching cache
 - Refined settings layout with a pure-black background and red accent, a separate dynamic-background card, stacked font-size and timing-offset controls, and side-by-side source/offset managers
-- Expanded and compact modes remember independent lyric size, color, dynamic background, window geometry, and position; full-screen lyrics use the expanded appearance
+- Expanded and compact modes remember independent lyric size, color, dynamic background, window geometry, and position, with the settings appearance tab auto-syncing to the active overlay mode; full-screen lyrics use the expanded appearance
 - A lightweight GitHub Releases check runs at most once per day when opening settings; update prompts can be postponed or ignored for that release, and a manual check remains available
 
 ## Requirements and compatibility
@@ -100,7 +102,7 @@ To build a signed APK, copy `keystore.properties.example` to `keystore.propertie
 
 ## Project information
 
-- Current release: `1.08` (versionCode 108), signed with the same original release certificate as 1.07. See Releases for the APK.
+- Current release: `1.09` (versionCode 109), signed with the same original release certificate as 1.08 / 1.07. See Releases for the APK.
 - Android package: `com.tcrrry.desktoplyrics`
 - Author: Bilibili `@Tcrrrry`
 

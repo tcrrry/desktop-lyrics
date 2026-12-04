@@ -61,12 +61,14 @@
       opacity:.78; transition:opacity 1.4s ease;
       filter:saturate(1.28) contrast(1.08);
     }
-    body.background-medium #fluid,body.background-high #fluid { display:block; }
+    body.background-medium #fluid,body.background-high #fluid,body.background-optimized #fluid { display:block; }
+    body.background-optimized #fluid { opacity:1; filter:none; }
+    body.fluid-unavailable #fluid { display:none; }
     #low-fluid {
       position:fixed; inset:0; z-index:0; display:none; overflow:hidden;
       background:#111217; contain:strict;
     }
-    body.background-low #low-fluid { display:block; }
+    body.background-low #low-fluid,body.fluid-unavailable:not(.background-transparent) #low-fluid { display:block; }
     .low-field {
       position:absolute; inset:-30%; opacity:0;
       overflow:hidden; transform:translateZ(0);
@@ -110,8 +112,12 @@
       position:fixed; inset:0; z-index:1; pointer-events:none;
       background:
         radial-gradient(circle at 50% -20%, rgba(255,255,255,.20), transparent 38%),
-        linear-gradient(180deg, rgba(5,5,8,.10), rgba(5,5,8,.48));
+        linear-gradient(180deg, rgba(5,5,8,.12), rgba(5,5,8,.43));
       backdrop-filter:saturate(1.08);
+    }
+    body.background-optimized .shade {
+      background:linear-gradient(180deg,rgba(5,5,8,.08),rgba(5,5,8,.28));
+      backdrop-filter:none; -webkit-backdrop-filter:none;
     }
     #app { position:relative; z-index:2; height:100%; padding:8px; }
     .surface {
@@ -120,6 +126,10 @@
       border:1px solid rgba(255,255,255,.17);
       box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 20px 50px rgba(0,0,0,.22);
       backdrop-filter:blur(22px) saturate(1.25);
+    }
+    body.background-optimized .surface {
+      background:linear-gradient(145deg,rgba(255,255,255,.07),rgba(255,255,255,.02));
+      backdrop-filter:none; -webkit-backdrop-filter:none;
     }
     #waiting {
       height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center;
@@ -215,15 +225,12 @@
     }
     .lyrics-viewport { position:relative; overflow:hidden; min-height:0; border-radius:14px; touch-action:none; }
     .lyrics-viewport {
-      -webkit-mask-image:linear-gradient(to bottom,transparent,#000 min(14px,8%),#000 calc(100% - min(14px,8%)),transparent);
-      mask-image:linear-gradient(to bottom,transparent,#000 min(14px,8%),#000 calc(100% - min(14px,8%)),transparent);
+      -webkit-mask-image:linear-gradient(to bottom,transparent,#000 min(22px,11%),#000 calc(100% - min(22px,11%)),transparent);
+      mask-image:linear-gradient(to bottom,transparent,#000 min(22px,11%),#000 calc(100% - min(22px,11%)),transparent);
     }
-    .lyrics-viewport::before,.lyrics-viewport::after { content:""; position:absolute; z-index:3; left:0; right:0; height:25%; pointer-events:none; }
-    .lyrics-viewport::before { top:0; background:linear-gradient(to bottom,rgba(17,18,23,.48),transparent); }
-    .lyrics-viewport::after { bottom:0; background:linear-gradient(to top,rgba(17,18,23,.42),transparent); }
     #lyrics {
       position:absolute; top:0; left:0; right:0; padding:42% 5px;
-      transition:transform .48s cubic-bezier(.22,.75,.18,1);
+      transition:opacity .25s ease;
       will-change:transform;
     }
     #lyrics.manual-dragging,#lyrics.plain-scrolling { transition:none; }
@@ -233,34 +240,65 @@
       font-size:var(--lyric-active-size); font-weight:760;
     }
     .line {
-      padding:var(--lyric-line-padding) 5px; color:rgba(var(--lyric-rgb),.34); font-size:var(--lyric-font-size); line-height:1.35; font-weight:620;
-      transform-origin:left center; filter:blur(.18px);
-      transition:color .35s,opacity .35s,transform .42s,filter .35s,text-shadow .35s;
+      padding:var(--lyric-line-padding) 5px; color:rgb(var(--lyric-rgb)); opacity:.34; font-size:var(--lyric-active-size); line-height:1.35; font-weight:760;
+      transform-origin:left center; transform:scale(.975);
+      contain:layout style paint;
+      transition:opacity .34s ease-out,transform .42s cubic-bezier(.22,1,.36,1);
     }
-    .line.near { color:rgba(var(--lyric-rgb),.58); filter:none; }
+    .line:not(.culled) { will-change:transform,opacity; }
+    .line.culled { visibility:hidden; }
+    #lyrics.manual-dragging .line.culled,#lyrics.manual-browsing .line.culled,#lyrics.plain-mode .line.culled { visibility:visible; }
+    .line.near { opacity:.58; }
+    #lyrics.manual-dragging .line,#lyrics.plain-mode .line { filter:none; }
     .line.active {
-      color:rgb(var(--lyric-rgb)); transform:scale(1.04); filter:none; font-size:var(--lyric-active-size); font-weight:820;
-      text-shadow:0 4px 20px rgba(0,0,0,.3);
+      opacity:1; transform:scale(1); filter:none;
+      text-shadow:0 4px 20px rgba(0,0,0,.28);
     }
-    .line.past { color:rgba(var(--lyric-rgb),.24); }
-    .line.loading,.line.empty { color:rgba(var(--lyric-rgb),.55); font-weight:620; }
+    .line.past { opacity:.26; }
+    .line.loading,.line.empty { opacity:.55; font-weight:620; transform:none; }
     .line-original { display:block; }
-    body.lyric-stroke .line-original,body.lyric-stroke .line-translation,
-    body.lyric-stroke .line-pronunciation,body.lyric-stroke .compact-scroll-text {
+    body.lyric-stroke .line:not(.active) .line-original,
+    body.lyric-stroke .line-translation,
+    body.lyric-stroke .line-pronunciation,
+    body.lyric-stroke .compact-pronunciation,
+    body.lyric-stroke .compact-next-line {
+      -webkit-text-stroke:1.25px var(--lyric-stroke-color,#161616);
+      paint-order:stroke fill;
+    }
+    body.lyric-stroke .line.active .line-original,
+    body.lyric-stroke .compact-line-text .compact-scroll-text {
       /* Outline the composited glyphs so background-clipped karaoke fills stay visible. */
       filter:drop-shadow(.65px 0 0 var(--lyric-stroke-color,#161616))
         drop-shadow(-.65px 0 0 var(--lyric-stroke-color,#161616))
         drop-shadow(0 .65px 0 var(--lyric-stroke-color,#161616))
         drop-shadow(0 -.65px 0 var(--lyric-stroke-color,#161616));
     }
-    .line-pronunciation,.line-translation { display:block; margin-top:3px; color:rgba(var(--lyric-rgb),.66); font-size:.56em; line-height:1.3; font-weight:620; }
+    .line-pronunciation,.line-translation { display:block; margin-top:3px; color:rgb(var(--lyric-rgb)); opacity:.66; font-size:.56em; line-height:1.3; font-weight:620; }
     .line-pronunciation { margin-top:0; margin-bottom:3px; }
     .line:not(.active) .line-pronunciation,.line:not(.active) .line-translation { color:inherit; opacity:.78; }
+    .word,.compact-word { display:inline-block; white-space:pre-wrap; transform-origin:50% 78%; }
     .word { color:inherit; }
-    .line.active .word {
-      color:transparent; background:linear-gradient(90deg,rgb(var(--lyric-rgb)) 0 var(--word-fill,0%),rgba(var(--lyric-rgb),.34) var(--word-fill,0%) 100%);
+    .line.active .word,.compact-word {
+      color:transparent;
+      background:linear-gradient(90deg,rgb(var(--lyric-rgb)) var(--sweep-left,0%),
+        rgba(var(--lyric-rgb),.37) var(--sweep-right,0%));
       background-clip:text; -webkit-background-clip:text;
     }
+    .line.active .word.is-singing,.compact-word.is-singing {
+      transform:translate3d(0,var(--word-lift,0),0) scale(var(--word-scale,1));
+      z-index:1; position:relative;
+    }
+    .line:not(.active) .word { transition:transform .26s ease-out; }
+    .lyric-ruby { ruby-position:under; }
+    .lyric-ruby rt {
+      color:rgba(var(--lyric-rgb),.66); font-size:.43em; line-height:1.1;
+      font-weight:620; letter-spacing:normal; text-shadow:none;
+    }
+    .line:not(.active) .lyric-ruby rt { color:inherit; opacity:.78; }
+    .lyric-pair { display:inline-grid; grid-template-columns:auto; vertical-align:baseline; text-align:center; white-space:nowrap; }
+    .lyric-pair-reading { color:rgba(var(--lyric-rgb),.66); font-size:.50em; font-weight:620; line-height:1.18; letter-spacing:normal; }
+    .line:not(.active) .lyric-pair-reading { color:inherit; opacity:.78; }
+    body.compact:not(.compact-three) .lyric-pair-reading { display:none; }
     .compact-lyric { display:none; position:relative; min-width:0; min-height:0; overflow:hidden; }
     .compact-lyric {
       -webkit-mask-image:linear-gradient(to bottom,transparent,#000 4%,#000 96%,transparent);
@@ -271,26 +309,43 @@
       overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
       color:rgb(var(--lyric-rgb)); font-size:var(--compact-font-size); line-height:1.15; font-weight:840; letter-spacing:-.035em;
       text-shadow:none;
-      transform:translate3d(0,100%,0); will-change:transform;
-      transition:transform .38s cubic-bezier(.22,.8,.25,1);
+      transform:translate3d(0,28%,0); opacity:0; will-change:transform,opacity;
+      transition:transform .38s cubic-bezier(.22,.68,.27,1),opacity .29s ease;
     }
-    .compact-line.current { transform:translate3d(0,0,0); }
-    .compact-line.outgoing { transform:translate3d(0,-100%,0); }
+    .compact-line.current { transform:translate3d(0,0,0); opacity:1; }
+    .compact-line.outgoing { transform:translate3d(0,-26%,0); }
     .compact-line.no-transition { transition:none; }
+    .interlude-dots {
+      position:absolute; z-index:2; left:14px; top:50%; transform:translateY(-50%);
+      display:none; align-items:center; gap:5px; pointer-events:none;
+    }
+    .interlude-dots i {
+      width:5px; height:5px; border-radius:50%; background:rgb(var(--lyric-rgb));
+      animation:interlude-pulse 1.5s ease-in-out infinite;
+    }
+    .interlude-dots i:nth-child(2) { animation-delay:.16s; }
+    .interlude-dots i:nth-child(3) { animation-delay:.32s; }
+    @keyframes interlude-pulse {
+      0%,75%,100% { opacity:.32; transform:scale(.8); }
+      35% { opacity:.84; transform:scale(1.12); }
+    }
+    body.lyrics-interlude .lyrics-viewport .interlude-dots { display:flex; }
+    body.lyrics-interlude #lyrics { opacity:.23; }
+    body.compact #player { position:relative; }
+    body.compact.lyrics-interlude .lyrics-column > .interlude-dots { display:flex; }
+    body.compact.lyrics-interlude .compact-lyric { opacity:0; }
+    body.paused .interlude-dots i { animation-play-state:paused; }
     .compact-line-text { display:block; width:100%; min-width:0; overflow:hidden; white-space:nowrap; }
     .compact-next-line { display:none; width:100%; min-width:0; overflow:hidden; white-space:nowrap; color:rgba(var(--lyric-rgb),.52); font-size:var(--compact-next-size); line-height:1.15; font-weight:680; }
-    .compact-scroll-text { display:inline-block; min-width:100%; will-change:transform; }
-    .compact-word {
-      color:transparent; background:linear-gradient(90deg,rgb(var(--lyric-rgb)) 0 var(--word-fill,0%),rgba(var(--lyric-rgb),.38) var(--word-fill,0%) 100%);
-      background-clip:text; -webkit-background-clip:text;
-    }
+    .compact-scroll-text { position:relative; display:inline-block; min-width:100%; will-change:transform; }
+    body.compact:not(.compact-ruby) .lyric-ruby rt { display:none; }
     .compact-text-viewport.marquee .compact-scroll-text {
       animation:compactTextSweep var(--compact-duration,3s) cubic-bezier(.3,0,.2,1) var(--compact-delay,.7s) 1 both;
     }
     body.paused .compact-text-viewport.marquee .compact-scroll-text { animation-play-state:paused; }
     @keyframes compactTextSweep {
-      from { margin-left:0; }
-      to { margin-left:var(--compact-shift,0px); }
+      from { transform:translate3d(0,0,0); }
+      to { transform:translate3d(var(--compact-shift,0px),0,0); }
     }
     body.compact.compact-two .compact-line { padding-top:2px; padding-bottom:2px; }
     body.compact.compact-two .compact-next-line { display:block; }
@@ -307,8 +362,9 @@
     .progress-shell { position:relative; height:15px; overflow:hidden; border-radius:999px; background:transparent; touch-action:none; }
     .progress-shell::before { content:""; position:absolute; left:0; right:0; top:4.5px; height:6px; border-radius:999px; background:rgba(255,255,255,.22); }
     #progress {
-      position:absolute; left:0; top:4.5px; width:0; height:6px; border-radius:999px; background:#fff;
-      transition:width .1s linear;
+      position:absolute; left:0; top:4.5px; width:100%; height:6px; border-radius:999px; background:#fff;
+      transform-origin:left center; transform:scaleX(0);
+      transition:transform .1s linear; will-change:transform;
     }
     .progress-shell.seeking #progress { transition:none; }
     .progress-time {
@@ -329,9 +385,15 @@
     body.background-low .shade { backdrop-filter:none; -webkit-backdrop-filter:none; }
     body.background-low .surface { backdrop-filter:none; -webkit-backdrop-filter:none; }
     body.compact #app { padding:0 14px 0 0; }
+    body.compact.android-compact-lock #app { padding-right:30px; }
+    body.android-compact-lock .shade,body.android-compact-lock .surface { backdrop-filter:none; }
     body.compact .surface {
       border:0; border-radius:0; box-shadow:none; background:transparent;
       backdrop-filter:none; -webkit-backdrop-filter:none;
+    }
+    body.compact .shade {
+      background:linear-gradient(90deg,rgba(5,5,8,.29),rgba(5,5,8,.14) 65%,rgba(5,5,8,.25));
+      backdrop-filter:none;
     }
     body.compact #player { padding:0; gap:0; grid-template-rows:minmax(0,1fr); }
     body.compact .metadata,body.compact .transport-row,body.compact .footer { display:none; }
@@ -452,8 +514,10 @@
         <div class="lyrics-column">
           <div class="lyrics-viewport" id="lyrics-viewport">
             <div id="lyrics"><div class="line loading">正在匹配歌词…</div></div>
+            <span class="interlude-dots" aria-hidden="true"><i></i><i></i><i></i></span>
           </div>
           <div class="compact-lyric" id="compact-lyric"></div>
+          <span class="interlude-dots" aria-hidden="true"><i></i><i></i><i></i></span>
         </div>
       </div>
     </section>
@@ -475,9 +539,11 @@
     let lyricFontScale=1;
     let translationMode='bilingual';
     let pronunciationEnabled=false;
+    let pairedPronunciationEnabled=true,japaneseFuriganaEnabled=false,annotationRequestId=0;
+    let positionCorrection=0;
     const playback = {
       hasSession:false, track:'', artist:'', album:'', state:'paused', positionMs:0,
-      durationMs:0, speed:0, receivedAt:performance.now(), key:'', lyrics:[], active:-1,
+      durationMs:0, speed:0, stateUpdatedAtElapsedMs:0, receivedAt:performance.now(), key:'', lyrics:[], active:-1,
       cover:'', coverIsNative:false, requestId:0, abort:null, lyricOffsetMs:0,
       candidates:[], candidateIndex:0, canPlay:false, canPause:false, canPrevious:false, canNext:false, canSeek:false
     };
@@ -569,9 +635,13 @@
       supplementChip.style.display='inline-flex';
       supplementChip.title=data.source==='AI 译'?'由自定义 API 补充':'由离线语言包补充';
       const node=ui.lyrics.children[data.id];
-      if(node)node.innerHTML=lineHtml(line);
+      if(node){
+        node._wordSpans=null;
+        node.innerHTML=lineHtml(line);
+      }
+      invalidateLyricsLayout();
       if(!lyricsTrackingSuspended){
-        updateActiveLine(lyricPosition(),true);
+        updateActiveLine(lyricPosition(),true,false);
         updateWordProgress(lyricPosition());
       }
     }
@@ -593,7 +663,8 @@
     function currentPosition() {
       let value = playback.positionMs;
       if (playback.state === 'playing' && playback.speed > 0) {
-        value += (performance.now() - playback.receivedAt) * playback.speed;
+        const elapsed=performance.now()-playback.receivedAt;
+        value += elapsed*playback.speed + positionCorrection*Math.max(0,1-elapsed/480);
       }
       if (playback.durationMs > 0) value = Math.min(value, playback.durationMs);
       return Math.max(0, value);
@@ -646,11 +717,20 @@
         }
         tokens.forEach((token,index)=>{
           const text=body.slice(token.textStart,index+1<tokens.length?tokens[index+1].markerStart:body.length);
-          if(text)words.push({start:token.start,duration:token.duration,text});
+          if(text)words.push({
+            start:token.start,
+            duration:token.duration,
+            text,
+            singable:/[^\s\p{P}]/u.test(text),
+            emphasis:token.duration>=1000&&(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(text)||
+              text.trim().length>=2&&text.trim().length<=7)
+          });
         });
         const text=words.map(word=>word.text).join('').trim();
         if(!text||credit.test(text))return;
-        lines.push({t:Number(header[1]),duration:Number(header[2]),text,words});
+        const t=Number(header[1]),duration=Number(header[2]);
+        const end=words.reduce((last,word)=>Math.max(last,word.start+word.duration),t+duration);
+        lines.push({t,duration,end,text,words});
       });
       return lines.sort((a,b)=>a.t-b.t);
     }
@@ -675,30 +755,97 @@
       return translationMode==='translated'&&line.translation ? line.translation : line.text;
     }
 
+    function originalLyricHtml(line, wordClass) {
+      if(translationMode==='translated')return escapeHtml(linePrimaryText(line));
+      const words=Array.isArray(line.words)?line.words:[];
+      const text=words.length?words.map(word=>word.text).join(''):line.text;
+      const notes=japaneseFuriganaEnabled?(line.furigana||[]):[];
+      const paired=pronunciationEnabled&&pairedPronunciationEnabled?(line.pairedPronunciation||[]):[];
+      if(!notes.length&&!paired.length){
+        return words.length?words.map((word,index)=>
+          '<span class="'+wordClass+'" data-word="'+index+'">'+escapeHtml(word.text)+'</span>').join(''):escapeHtml(text);
+      }
+      let wordIndex=0,wordStart=0,cursor=0;
+      function renderTo(end) {
+        if(!words.length){
+          const value=escapeHtml(text.slice(cursor,end));
+          cursor=end;
+          return value;
+        }
+        let html='';
+        while(cursor<end&&wordIndex<words.length){
+          const word=words[wordIndex],wordEnd=wordStart+word.text.length;
+          const next=Math.min(end,wordEnd);
+          html+='<span class="'+wordClass+'" data-word="'+wordIndex+'" data-from="'+
+            (cursor-wordStart)+'" data-to="'+(next-wordStart)+'">'+escapeHtml(text.slice(cursor,next))+'</span>';
+          cursor=next;
+          if(cursor===wordEnd){wordIndex++;wordStart=wordEnd;}
+        }
+        return html;
+      }
+      let noteIndex=0;
+      function renderBaseTo(limit) {
+        let html='';
+        while(noteIndex<notes.length&&notes[noteIndex][0]<limit){
+          const [start,end,reading]=notes[noteIndex++];
+          if(start<cursor||end<=start||end>limit)continue;
+          html+=renderTo(start)+'<ruby class="lyric-ruby">'+renderTo(end)+'<rt>'+
+            escapeHtml(reading)+'</rt></ruby>';
+        }
+        return html+renderTo(limit);
+      }
+      let html='';
+      for(const [start,end,reading] of paired){
+        if(start<cursor||end<=start||end>text.length)continue;
+        html+=renderBaseTo(start)+'<span class="lyric-pair"><span class="lyric-pair-reading">'+
+          escapeHtml(reading)+'</span><span>'+renderBaseTo(end)+'</span></span>';
+      }
+      return html+renderBaseTo(text.length);
+    }
+
     function lineHtml(line) {
-      const useWords=translationMode!=='translated'&&Array.isArray(line.words)&&line.words.length;
-      const original=useWords
-        ? line.words.map((word,index)=>'<span class="word" data-word="'+index+'">'+escapeHtml(word.text)+'</span>').join('')
-        : escapeHtml(linePrimaryText(line));
+      const original=originalLyricHtml(line,'word');
       const translation=translationMode==='bilingual'&&line.translation
         ? '<span class="line-translation">'+escapeHtml(line.translation)+'</span>'
         : '';
-      const pronunciation=pronunciationEnabled&&line.pronunciation
+      const pronunciation=pronunciationEnabled&&line.pronunciation&&
+        (translationMode==='translated'||!pairedPronunciationEnabled||!line.pairedPronunciation?.length)
         ? '<span class="line-pronunciation">'+escapeHtml(line.pronunciation)+'</span>' : '';
       return pronunciation+'<span class="line-original">'+original+'</span>'+translation;
+    }
+
+    function requestJapaneseAnnotations() {
+      const requestId=++annotationRequestId;
+      const pair=pronunciationEnabled&&pairedPronunciationEnabled;
+      if((!pair&&!japaneseFuriganaEnabled)||translationMode==='translated'||!playback.lyrics.length)return;
+      const text=playback.lyrics.slice(0,600).map(line=>[
+        (line.words?.length?line.words.map(word=>word.text).join(''):line.text).slice(0,600),
+        (line.pronunciation||'').slice(0,900)
+      ]);
+      window.LobstaNativeLyrics?.annotateJapanese?.(requestId,JSON.stringify(text),japaneseFuriganaEnabled,pair);
+    }
+
+    function refreshAnnotationLayout() {
+      invalidateLyricsLayout();
+      if(lyricsTrackingSuspended)return;
+      updateActiveLine(lyricPosition(),true,false);
+      updateWordProgress(lyricPosition());
     }
 
     function renderLyrics(lines, message) {
       const relayoutEpoch=++lyricsRelayoutEpoch;
       lyricsTrackingSuspended=true;
       resetManualLyricsScroll();
+      invalidateLyricsLayout();
       ui.lyrics.classList.add('manual-dragging');
       playback.lyrics = lines || [];
       playback.active = -1;
+      document.body.classList.remove('lyrics-interlude');
       if (!playback.lyrics.length) {
+        ++annotationRequestId;
         ui.lyrics.classList.remove('plain-mode','plain-scrolling');
         ui.lyrics.innerHTML = '<div class="line empty">' + escapeHtml(message || '暂无歌词') + '</div>';
-        ui.lyrics.style.transform = 'translateY(0)';
+        setLyricsTarget(0, true);
         setCompactLyric(message || '暂无歌词', false);
         requestAnimationFrame(()=>requestAnimationFrame(()=>{
           if(relayoutEpoch!==lyricsRelayoutEpoch)return;
@@ -710,9 +857,12 @@
       ui.lyrics.innerHTML = playback.lyrics.map((line,index) =>
         '<div class="line" data-i="' + index + '">' + lineHtml(line) + '</div>'
       ).join('');
+      updateCulledLines(0);
+      requestJapaneseAnnotations();
       requestAnimationFrame(()=>requestAnimationFrame(()=>{
         if(relayoutEpoch!==lyricsRelayoutEpoch)return;
-        updateActiveLine(lyricPosition(),true);
+        invalidateLyricsLayout();
+        updateActiveLine(lyricPosition(),true,false);
         updateWordProgress(lyricPosition());
         lyricsTrackingSuspended=false;
         if(!manualLyricsScroll)ui.lyrics.classList.remove('manual-dragging');
@@ -722,7 +872,10 @@
     let compactLineKey = '';
     let compactCleanupTimer = 0;
     let compactMarqueeFrame = 0;
-    const compactWordFollow={key:'',shift:0,target:0,position:0,lastAt:0,width:0,contentWidth:0};
+    const compactWordFollow={
+      key:'',shift:0,vel:0,target:0,position:0,lastAt:0,
+      width:0,contentWidth:0,viewport:null,content:null,items:[]
+    };
 
     function setCompactTiming(viewport, delay, timeBudget) {
       viewport.dataset.requestedDelay = String(delay);
@@ -739,15 +892,9 @@
       setCompactTiming(viewport, delay, timeBudget);
       const content = document.createElement('span');
       content.className = 'compact-scroll-text';
-      if(translationMode!=='translated'&&timedLine&&Array.isArray(timedLine.words)&&timedLine.words.length){
-        viewport.dataset.wordTimed='1';
-        timedLine.words.forEach((word,index)=>{
-          const span=document.createElement('span');
-          span.className='compact-word';
-          span.dataset.word=String(index);
-          span.textContent=word.text;
-          content.appendChild(span);
-        });
+      if(translationMode!=='translated'&&timedLine){
+        if(timedLine.words?.length)viewport.dataset.wordTimed='1';
+        content.innerHTML=originalLyricHtml(timedLine,'compact-word');
       }else{
         content.textContent = text;
       }
@@ -798,9 +945,13 @@
       const value = String(text || '暂无歌词');
       const following = String(followingText || '').trim();
       const reading=pronunciationEnabled&&timedLine?String(timedLine.pronunciation||'').trim():'';
-      const timingKey=timedLine&&Array.isArray(timedLine.words)&&timedLine.words.length?String(timedLine.t):'';
+      const paired=pronunciationEnabled&&pairedPronunciationEnabled&&translationMode!=='translated'&&
+        !!timedLine?.pairedPronunciation?.length;
+      const timingKey=timedLine?.words?.length?String(timedLine.t):'';
+      const annotationKey=JSON.stringify([japaneseFuriganaEnabled&&timedLine?.furigana,
+        paired&&timedLine.pairedPronunciation]);
       const key = value + '\u0000' + following + '\u0000' + reading + '\u0000' + timingKey +
-        '\u0000' + (secondaryIsTranslation?'translation':'candidate');
+        '\u0000' + annotationKey + '\u0000' + (secondaryIsTranslation?'translation':'candidate');
       if (key === compactLineKey && ui.compactLyric.children.length) {
         const current = ui.compactLyric.querySelector('.compact-line.current');
         const currentViewport = current && current.querySelector('.compact-line-text');
@@ -818,9 +969,9 @@
       const previous = ui.compactLyric.querySelector('.compact-line.current');
       const next = document.createElement('div');
       next.className = 'compact-line' + (animate && previous ? '' : ' current no-transition');
-      if(reading) {
+      if(reading||paired) {
         next.classList.add('has-pronunciation');
-        next.appendChild(compactTextNode('compact-pronunciation',reading,.65,currentTimeBudget));
+        if(!paired)next.appendChild(compactTextNode('compact-pronunciation',reading,.65,currentTimeBudget));
       }
       next.appendChild(compactTextNode('compact-line-text', value, .75, currentTimeBudget, timedLine));
       if (following && (!reading || secondaryIsTranslation)) {
@@ -847,13 +998,11 @@
       ui.compactLyric.querySelectorAll('.compact-line:not(.current)').forEach(node => node.remove());
       ui.compactLyric.appendChild(next);
       next.getBoundingClientRect();
-      requestAnimationFrame(() => {
-        previous.classList.remove('current');
-        previous.classList.add('outgoing');
-        next.classList.add('current');
-        updateCompactLayout();
-        updateCompactMarquees();
-      });
+      previous.classList.remove('current');
+      previous.classList.add('outgoing');
+      next.classList.add('current');
+      updateCompactLayout();
+      updateCompactMarquees();
       compactCleanupTimer = setTimeout(() => {
         ui.compactLyric.querySelectorAll('.compact-line').forEach(node => {
           if (node !== next) node.remove();
@@ -861,9 +1010,73 @@
       }, 400);
     }
 
+    const lyricsSpring = { pos:0, target:0, vel:0, settled:true };
+    function stepSpring(state, dt, omega) {
+      const disp = state.pos - state.target;
+      if (Math.abs(disp) < 0.08 && Math.abs(state.vel) < 0.5) {
+        state.pos = state.target;
+        state.vel = 0;
+        state.settled = true;
+        return false;
+      }
+      const decay = Math.exp(-omega * dt);
+      const nextDisp = (disp + (state.vel + omega * disp) * dt) * decay;
+      state.vel = (state.vel - omega * (state.vel + omega * disp) * dt) * decay;
+      state.pos = state.target + nextDisp;
+      state.settled = false;
+      return true;
+    }
+
+    let lyricsLayoutDirty=true,cachedViewportHeight=0,cachedLineTops=[],cachedLineHeights=[],cachedHoriz=false;
+    function invalidateLyricsLayout() {
+      lyricsLayoutDirty=true;
+      compactWordFollow.key='';
+    }
+    function ensureLyricsLayout() {
+      if(document.body.classList.contains('compact'))return;
+      const nodes=ui.lyrics.children;
+      if(!lyricsLayoutDirty&&cachedLineTops.length===nodes.length)return;
+      cachedViewportHeight=ui.viewport.clientHeight;
+      cachedHoriz=document.body.classList.contains('horizontal-layout');
+      cachedLineTops=new Array(nodes.length);
+      cachedLineHeights=new Array(nodes.length);
+      for(let i=0;i<nodes.length;i++){
+        cachedLineTops[i]=nodes[i].offsetTop;
+        cachedLineHeights[i]=nodes[i].offsetHeight;
+      }
+      lyricsLayoutDirty=false;
+    }
+    function updateCulledLines(activeIndex) {
+      const nodes=ui.lyrics.children;
+      const count=nodes.length;
+      if(count<=25||isPlainLyrics()){
+        for(let i=0;i<count;i++)nodes[i].classList.remove('culled');
+        return;
+      }
+      const center=activeIndex>=0?activeIndex:0;
+      const low=Math.max(0,center-10);
+      const high=Math.min(count-1,center+10);
+      for(let i=0;i<count;i++){
+        nodes[i].classList.toggle('culled',i<low||i>high);
+      }
+    }
+
     function setLyricsTranslate(value) {
       lyricsTranslateY=value;
-      ui.lyrics.style.transform='translateY('+value+'px)';
+      lyricsSpring.pos=value;
+      ui.lyrics.style.transform='translate3d(0,'+value.toFixed(2)+'px,0)';
+    }
+    function setLyricsTarget(target,immediate) {
+      if(immediate){
+        lyricsSpring.target=target;
+        lyricsSpring.vel=0;
+        lyricsSpring.settled=true;
+        setLyricsTranslate(target);
+      }else{
+        lyricsSpring.target=target;
+        lyricsSpring.settled=false;
+        kickFrameLoop();
+      }
     }
 
     function resetManualLyricsScroll() {
@@ -876,17 +1089,16 @@
       lyricTouchActive=false;
       lyricTouchMoved=false;
       plainResumeStartedAt=0;
-      ui.lyrics.classList.remove('manual-dragging');
-      ui.lyrics.classList.remove('plain-scrolling');
+      ui.lyrics.classList.remove('manual-dragging','manual-browsing','plain-scrolling');
     }
 
     function lyricsDragBounds() {
-      const nodes=ui.lyrics.children;
-      const first=nodes[0],last=nodes[nodes.length-1];
-      if(!first||!last)return {min:0,max:0};
+      ensureLyricsLayout();
+      if(!cachedLineTops.length)return {min:0,max:0};
       const center=lyricFocusY();
-      const firstTarget=center-first.offsetTop-first.offsetHeight*.5;
-      const lastTarget=center-last.offsetTop-last.offsetHeight*.5;
+      const firstTarget=center-cachedLineTops[0]-cachedLineHeights[0]*.5;
+      const last=cachedLineTops.length-1;
+      const lastTarget=center-cachedLineTops[last]-cachedLineHeights[last]*.5;
       return {min:Math.min(firstTarget,lastTarget),max:Math.max(firstTarget,lastTarget)};
     }
 
@@ -951,7 +1163,7 @@
       lyricTouchActive=false;
       lyricTouchMoved=false;
       manualLyricsScroll=false;
-      ui.lyrics.classList.remove('manual-dragging');
+      ui.lyrics.classList.remove('manual-dragging','manual-browsing');
       plainResumeFrom=lyricsTranslateY;
       plainResumeStartedAt=animate?performance.now():0;
       updatePlainLyricsScroll(!animate);
@@ -963,20 +1175,24 @@
         return;
       }
       resetManualLyricsScroll();
-      if(!animate)ui.lyrics.classList.add('manual-dragging');
-      updateActiveLine(lyricPosition(),true);
+      updateActiveLine(lyricPosition(),true,animate);
       updateWordProgress(lyricPosition());
-      if(!animate)requestAnimationFrame(()=>ui.lyrics.classList.remove('manual-dragging'));
     }
 
-    function lyricFocusY() {
-      const height=ui.viewport.clientHeight;
-      if(document.body.classList.contains('horizontal-layout'))return height*.48;
-      const active=ui.lyrics.children[playback.active];
-      const lineHeight=active?active.offsetHeight:54*lyricFontScale;
+    function lyricFocusY(index=playback.active) {
+      ensureLyricsLayout();
+      const height=cachedViewportHeight||ui.viewport.clientHeight;
+      if(cachedHoriz||document.body.classList.contains('horizontal-layout'))return height*.48;
+      const lineHeight=(index>=0&&index<cachedLineHeights.length)
+        ? cachedLineHeights[index]
+        : 54*lyricFontScale;
       const roomy=Math.max(0,Math.min(1,(height-lineHeight*2)/(lineHeight*4)));
       const focus=height*(.455-.17*roomy);
       return Math.min(height*.5,Math.max(focus,lineHeight*.5+8));
+    }
+
+    function currentLyricsTranslate() {
+      return lyricsTranslateY;
     }
 
     function scheduleRealtimeLyricsReturn() {
@@ -1024,7 +1240,10 @@
       const normalized=Math.max(0,playback.durationMs>0?Math.min(playback.durationMs,Number(target)||0):Number(target)||0);
       try{window.LobstaNativeLyrics.mediaSeek(normalized);}catch(_){return false;}
       playback.positionMs=normalized;
+      positionCorrection=0;
       playback.receivedAt=performance.now();
+      compactWordFollow.key='';
+      compactWordFollow.vel=0;
       playback.active=-1;
       resumeRealtimeLyrics(false);
       requestSupplement();
@@ -1037,7 +1256,7 @@
       const ratio=Math.max(0,Math.min(1,(clientX-rect.left)/rect.width));
       progressSeekTarget=playback.durationMs*ratio;
       ui.current.textContent=formatTime(progressSeekTarget);
-      ui.progress.style.width=(ratio*100)+'%';
+      ui.progress.style.transform='scaleX('+ratio.toFixed(4)+')';
     }
 
     ui.progressShell.addEventListener('touchstart',event=>{
@@ -1075,12 +1294,15 @@
       lyricTouchActive=true;
       lyricTouchMoved=false;
       manualLyricsScroll=true;
+      lyricsSpring.settled=true;
+      lyricsSpring.vel=0;
+      lyricsSpring.target=lyricsTranslateY;
       lyricTouchStartY=event.touches[0].clientY;
-      lyricTouchStartTranslate=lyricsTranslateY;
+      lyricTouchStartTranslate=currentLyricsTranslate();
       lyricTouchLastY=lyricTouchStartY;
       lyricTouchLastAt=performance.now();
       lyricVelocity=0;
-      ui.lyrics.classList.add('manual-dragging');
+      ui.lyrics.classList.add('manual-dragging','manual-browsing');
     },{passive:true});
 
     ui.viewport.addEventListener('touchmove',event=>{
@@ -1117,7 +1339,7 @@
       scheduleRealtimeLyricsReturn();
     },{passive:true});
 
-    function updateActiveLine(position, force) {
+    function updateActiveLine(position, force, animateScroll = !force) {
       const lines = playback.lyrics;
       if (!lines.length) return;
       let index = 0;
@@ -1125,29 +1347,37 @@
         index = 0;
       } else {
         let low = 0, high = lines.length - 1;
+        const lookupPosition=position+(lines[0].words?.length?0:65);
         while (low <= high) {
           const mid = (low + high) >> 1;
-          if (lines[mid].t <= position + 90) { index = mid; low = mid + 1; }
+          if (lines[mid].t <= lookupPosition) { index = mid; low = mid + 1; }
           else high = mid - 1;
         }
       }
       if (!force && index === playback.active) return;
+      const oldIndex=playback.active;
       playback.active = index;
       maybePrefetchSupplement();
       const nodes = ui.lyrics.children;
-      for (let i = 0; i < nodes.length; i++) {
+      const first=force||oldIndex<0?0:Math.max(0,Math.min(oldIndex,index)-1);
+      const last=force||oldIndex<0?nodes.length-1:Math.min(nodes.length-1,Math.max(oldIndex,index)+1);
+      for (let i = first; i <= last; i++) {
         nodes[i].classList.toggle('active', i === index);
         nodes[i].classList.toggle('near', Math.abs(i - index) === 1);
         nodes[i].classList.toggle('past', i < index);
       }
+      updateCulledLines(index);
       const active = nodes[index];
       if (active) {
         if(lines[index].plain){
           updatePlainLyricsScroll(force);
         }else{
           ui.lyrics.classList.remove('plain-scrolling');
-          const target = lyricFocusY() - active.offsetTop - active.offsetHeight * .5;
-          if(!manualLyricsScroll)setLyricsTranslate(target);
+          ensureLyricsLayout();
+          const top=index<cachedLineTops.length?cachedLineTops[index]:active.offsetTop;
+          const height=index<cachedLineHeights.length?cachedLineHeights[index]:active.offsetHeight;
+          const target = lyricFocusY(index) - top - height * .5;
+          if(!manualLyricsScroll)setLyricsTarget(target, !animateScroll);
         }
         const playbackRate = playback.state === 'playing' && playback.speed > 0 ? playback.speed : 1;
         const lineEnd = lines[index + 1]
@@ -1181,81 +1411,195 @@
       }
       const node=ui.lyrics.children[playback.active];
       if(!node)return;
-      const spans=node.querySelectorAll('.word');
-      line.words.forEach((word,index)=>{
-        const span=spans[index];
-        if(!span)return;
-        const duration=Math.max(1,Number(word.duration)||1);
-        const progress=Math.max(0,Math.min(1,(position-Number(word.start||0))/duration));
-        const fill=progress<=0?'0%':progress>=1?'100%':(progress*100).toFixed(1)+'%';
-        if(span.dataset.wordFill!==fill){
-          span.dataset.wordFill=fill;
-          span.style.setProperty('--word-fill',fill);
+      const spans=node._wordSpans||(node._wordSpans=Array.from(node.querySelectorAll('.word')));
+      for(let i=0;i<spans.length;i++){
+        const span=spans[i];
+        paintWordSweep(span,line.words[Number(span.dataset.word)],position);
+      }
+    }
+
+    function updateInterlude(position) {
+      const lines=playback.lyrics;
+      const line=lines[playback.active];
+      let visible=false;
+      if(line&&!line.plain&&!manualLyricsScroll){
+        if(playback.active===0&&line.t>=5500&&position<line.t-460){
+          visible=true;
+        }else if(line.words?.length&&lines[playback.active+1]){
+          const end=line.end;
+          const next=lines[playback.active+1].t;
+          visible=next-end>=5500&&position>=end+650&&position<next-460;
         }
-      });
+      }
+      document.body.classList.toggle('lyrics-interlude',visible);
+    }
+
+    function paintWordSweep(span,word,position) {
+      if(!word)return 0;
+      const start=Number(word.start||0);
+      const duration=Math.max(1,Number(word.duration)||1);
+      const age=position-start;
+      const from=Number(span.dataset.from||0);
+      const to=Number(span.dataset.to||word.text.length);
+      const spanLen=Math.max(1,to-from);
+      const softness=Math.min(.22,.45/spanLen);
+      if(age<=0){
+        if(span._wState!==0){
+          span._wState=0;
+          if(span._fill!==-1000){
+            span._fill=-1000;
+            span.style.setProperty('--sweep-left',(-softness*200).toFixed(2)+'%');
+            span.style.setProperty('--sweep-right','0%');
+          }
+          if(span._singing){
+            span._singing=false;
+            span._sustained=false;
+            span.classList.remove('is-singing','is-sustained');
+          }
+        }
+        return 0;
+      }
+      const progress=age/duration;
+      const local=(progress*word.text.length-from)/spanLen;
+      const sweep=Math.max(0,Math.min(1,local))*(1+softness*2)-softness;
+      const fill=Math.round(sweep*1000);
+      if(span._fill!==fill){
+        span._fill=fill;
+        span.style.setProperty('--sweep-left',((sweep-softness)*100).toFixed(2)+'%');
+        span.style.setProperty('--sweep-right',((sweep+softness)*100).toFixed(2)+'%');
+      }
+      const singable=word.singable!==undefined?word.singable:/[^\s\p{P}]/u.test(word.text);
+      const emphasis=word.emphasis!==undefined?word.emphasis:
+        (duration>=1000&&(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(word.text)||
+          word.text.trim().length>=2&&word.text.trim().length<=7));
+      const motionEnd=Math.max(1000,duration)+480;
+      if(age>=motionEnd&&local>=1){
+        if(span._wState!==2){
+          span._wState=2;
+          if(singable){
+            if(span._lift!=='-.048em'){span._lift='-.048em';span.style.setProperty('--word-lift','-.048em');}
+            if(span._scale!=='1.000'){span._scale='1.000';span.style.setProperty('--word-scale','1.000');}
+            if(!span._singing){span._singing=true;span.classList.add('is-singing');}
+            const nextSustained=!!emphasis;
+            if(span._sustained!==nextSustained){span._sustained=nextSustained;span.classList.toggle('is-sustained',nextSustained);}
+          }
+        }
+        return 1;
+      }
+      span._wState=1;
+      if(singable!==!!span._singing){
+        span._singing=singable;
+        span.classList.toggle('is-singing',singable);
+      }
+      const nextSustained=singable&&emphasis;
+      if(nextSustained!==!!span._sustained){
+        span._sustained=nextSustained;
+        span.classList.toggle('is-sustained',nextSustained);
+      }
+      if(singable){
+        const lift=1-Math.pow(1-Math.min(1,age/Math.max(1000,duration)),2);
+        const arc=Math.sin(Math.PI*Math.min(1,age/(duration+480)));
+        const extra=emphasis?Math.min(.055,.018*(duration/1000)):0;
+        const y=(-.048*lift-extra*.40*arc).toFixed(3)+'em';
+        const scale=(1+extra*arc).toFixed(3);
+        if(span._lift!==y){span._lift=y;span.style.setProperty('--word-lift',y);}
+        if(span._scale!==scale){span._scale=scale;span.style.setProperty('--word-scale',scale);}
+      }
+      return Math.max(0,Math.min(1,local));
     }
 
     function updateCompactWordProgress(line,position) {
-      const viewport=ui.compactLyric.querySelector('.compact-line.current .compact-line-text[data-word-timed="1"]');
-      const content=viewport&&viewport.querySelector('.compact-scroll-text');
-      if(!viewport||!content||!viewport.clientWidth)return;
       const followKey=String(line.t)+'\u0000'+line.text;
-      const viewportWidth=viewport.clientWidth;
-      const contentWidth=content.scrollWidth;
-      viewport.classList.toggle('is-overflowing',contentWidth>viewportWidth+4);
-      const layoutChanged=Math.abs(compactWordFollow.width-viewportWidth)>1||
-        Math.abs(compactWordFollow.contentWidth-contentWidth)>1;
-      if(compactWordFollow.key!==followKey||layoutChanged){
+      if(compactWordFollow.key!==followKey||!compactWordFollow.content?.isConnected){
+        const viewport=ui.compactLyric.querySelector('.compact-line.current .compact-line-text[data-word-timed="1"]');
+        const content=viewport&&viewport.querySelector('.compact-scroll-text');
+        if(!viewport||!content||!viewport.clientWidth)return;
+        const viewportWidth=viewport.clientWidth;
+        const contentWidth=content.scrollWidth;
+        viewport.classList.toggle('is-overflowing',contentWidth>viewportWidth+4);
         compactWordFollow.key=followKey;
+        compactWordFollow.viewport=viewport;
+        compactWordFollow.content=content;
         compactWordFollow.shift=0;
+        compactWordFollow.vel=0;
         compactWordFollow.target=0;
         compactWordFollow.position=position;
         compactWordFollow.lastAt=performance.now();
         compactWordFollow.width=viewportWidth;
         compactWordFollow.contentWidth=contentWidth;
+        compactWordFollow.items=Array.from(content.querySelectorAll('.compact-word')).map(span=>{
+          const word=line.words[Number(span.dataset.word)];
+          return {
+            span,
+            word,
+            from:Number(span.dataset.from||0),
+            to:Number(span.dataset.to||word.text.length),
+            left:span.offsetLeft,
+            width:span.offsetWidth
+          };
+        });
+        content.style.transform='translate3d(0px,0,0)';
       }else if(position+800<compactWordFollow.position){
         // A substantial rewind is a real seek. Small MediaSession corrections stay monotonic.
         compactWordFollow.shift=0;
+        compactWordFollow.vel=0;
         compactWordFollow.target=0;
         compactWordFollow.position=position;
+        compactWordFollow.content.style.transform='translate3d(0px,0,0)';
       }else{
         compactWordFollow.position=Math.max(compactWordFollow.position,position);
       }
+      const items=compactWordFollow.items;
+      if(!items.length)return;
       const smoothPosition=compactWordFollow.position;
-      const spans=content.querySelectorAll('.compact-word');
-      let activeIndex=0;
-      line.words.forEach((word,index)=>{
-        const span=spans[index];
-        if(!span)return;
+      let trackingPoint=items[0].left;
+      for(let i=0;i<items.length;i++){
+        const item=items[i];
+        const word=item.word;
+        const spanLen=Math.max(1,item.to-item.from);
         const start=Number(word.start||0);
-        const duration=Math.max(1,Number(word.duration)||1);
-        const progress=Math.max(0,Math.min(1,(smoothPosition-start)/duration));
-        const fill=progress<=0?'0%':progress>=1?'100%':(progress*100).toFixed(1)+'%';
-        if(span.dataset.wordFill!==fill){
-          span.dataset.wordFill=fill;
-          span.style.setProperty('--word-fill',fill);
+        const dur=Math.max(1,Number(word.duration)||1);
+        const rawProgress=((smoothPosition-start)*word.text.length/dur-item.from)/spanLen;
+        if(rawProgress<=0){
+          if(i>0){
+            const prev=items[i-1];
+            const prevEnd=Number(prev.word.start||0)+Number(prev.word.duration||0);
+            const gap=start-prevEnd;
+            if(gap>0&&gap<=800&&smoothPosition>prevEnd){
+              const bridge=Math.max(0,Math.min(1,(smoothPosition-prevEnd)/gap));
+              const prevRight=prev.left+prev.width;
+              trackingPoint=prevRight+(item.left-prevRight)*bridge;
+            }else{
+              trackingPoint=prev.left+prev.width;
+            }
+          }
+          break;
         }
-        if(start<=smoothPosition)activeIndex=index;
-      });
-      const activeWord=line.words[activeIndex];
-      const activeSpan=spans[activeIndex];
-      if(!activeWord||!activeSpan)return;
-      const start=Number(activeWord.start||0);
-      const duration=Math.max(1,Number(activeWord.duration)||1);
-      const progress=Math.max(0,Math.min(1,(smoothPosition-start)/duration));
-      const trackingPoint=activeSpan.offsetLeft+activeSpan.offsetWidth*progress;
-      const minimumShift=Math.min(0,viewportWidth-contentWidth-6);
-      const desired=Math.max(minimumShift,Math.min(0,viewportWidth*.38-trackingPoint));
-      compactWordFollow.target=Math.min(compactWordFollow.target,desired);
-      const now=performance.now();
-      const elapsed=Math.min(40,Math.max(1,now-compactWordFollow.lastAt));
-      compactWordFollow.lastAt=now;
-      const smoothing=1-Math.exp(-elapsed/95);
-      compactWordFollow.shift+=(compactWordFollow.target-compactWordFollow.shift)*smoothing;
-      if(Math.abs(compactWordFollow.target-compactWordFollow.shift)<.08){
-        compactWordFollow.shift=compactWordFollow.target;
+        const clamped=Math.min(1,rawProgress);
+        trackingPoint=item.left+item.width*clamped;
+        if(clamped<1)break;
       }
-      content.style.transform='translate3d('+compactWordFollow.shift.toFixed(2)+'px,0,0)';
+      for(let i=0;i<items.length;i++){
+        paintWordSweep(items[i].span,items[i].word,smoothPosition);
+      }
+      const minimumShift=Math.min(0,compactWordFollow.width-compactWordFollow.contentWidth-6);
+      if(minimumShift<0){
+        const desired=Math.max(minimumShift,Math.min(0,compactWordFollow.width*.38-trackingPoint));
+        compactWordFollow.target=Math.min(compactWordFollow.target,desired);
+        const now=performance.now();
+        const dt=Math.min(0.05,Math.max(0.001,(now-compactWordFollow.lastAt)/1000));
+        compactWordFollow.lastAt=now;
+        const springState={
+          pos:compactWordFollow.shift,
+          target:compactWordFollow.target,
+          vel:compactWordFollow.vel,
+          settled:false
+        };
+        stepSpring(springState,dt,9.0);
+        compactWordFollow.shift=springState.pos;
+        compactWordFollow.vel=springState.vel;
+        compactWordFollow.content.style.transform='translate3d('+compactWordFollow.shift.toFixed(2)+'px,0,0)';
+      }
     }
 
     function cachedLyrics(key) {
@@ -1319,9 +1663,27 @@
       };
     }
 
+    function isCacheCompleteEnough(cached) {
+      if (!cached || !isUsableLyricPayload(cached.lyrics)) return false;
+      if (Date.now() - Number(cached.savedAt || 0) > 86400000) return false;
+      const list = Array.isArray(cached.alternatives) && cached.alternatives.length ? cached.alternatives : [cached];
+      const hasWord = list.some(c => isUsableLyricPayload(c.wordLyrics) && completeWordLyrics(c, parseLrc(c.lyrics)).length > 0);
+      if (!hasWord) return false;
+      const sampleText = String(cached.lyrics || '');
+      const hasCjkOrNonZh = /[\u3040-\u30ff\uac00-\ud7af]/u.test(sampleText);
+      const needsTranslation = hasCjkOrNonZh || !/[\u4e00-\u9fff]/u.test(sampleText);
+      const hasTrans = !needsTranslation || list.some(c => isUsableLyricPayload(c.translatedLyrics));
+      const hasRoma = !hasCjkOrNonZh || list.some(c => isUsableLyricPayload(c.romanizedLyrics));
+      const hasCover = playback.coverIsNative || !!cached.cover;
+      return hasTrans && hasRoma && hasCover;
+    }
+
     async function resolveTrack(track, artist, key, requestId) {
       const cached = cachedLyrics(key);
-      if (cached) applyResolved(cached, key, requestId);
+      if (cached) {
+        applyResolved(cached, key, requestId);
+        if (isCacheCompleteEnough(cached)) return;
+      }
       playback.abort?.abort();
       const controller = new AbortController();
       playback.abort = controller;
@@ -1364,7 +1726,11 @@
             const old=previous.find(x=>x.source===c.source&&x.recordId&&x.recordId===c.recordId);
             if(!old)return c;
             const retained=completeWordLyrics(old,parseLrc(old.lyrics)).length&&!completeWordLyrics(c,parseLrc(c.lyrics)).length?old:c;
-            return {...retained,romanizedLyrics:c.romanizedLyrics||old.romanizedLyrics||''};
+            return {
+              ...retained,
+              translatedLyrics:c.translatedLyrics||old.translatedLyrics||'',
+              romanizedLyrics:c.romanizedLyrics||old.romanizedLyrics||''
+            };
           });
         }
         saveLyrics(playback.key, data);
@@ -1403,7 +1769,8 @@
       const translationCoverage=Math.min(1,translated.filter(line=>line.translation).length/count);
       const score=Number(data.matchScore)||0;
       return (score>=95?200000:100000)+score*100+
-        (translationMode==='original'?wordCoverage*30000:translationCoverage*20000+wordCoverage*10000);
+        (translationMode==='translated'?translationCoverage*30000+wordCoverage*1000:
+          wordCoverage*36000+translationCoverage*14000);
     }
 
     function preferredCandidateIndex() {
@@ -1646,16 +2013,17 @@
       }
       playback.cover = source;
       playback.coverIsNative = !!isNative;
+      const trackKey=playback.key;
       const image = new Image();
       image.referrerPolicy = 'no-referrer';
       image.onload = () => {
-        if (playback.cover !== source) return;
+        if (playback.cover !== source || playback.key !== trackKey) return;
         ui.cover.src = source;
         ui.cover.classList.add('ready');
-        extractPalette(image, playback.key);
+        extractPalette(image);
       };
       image.onerror = () => {
-        if (playback.cover !== source) return;
+        if (playback.cover !== source || playback.key !== trackKey) return;
         playback.cover = '';
         playback.coverIsNative = false;
         if (!ui.cover.classList.contains('ready')) setNeutralPalette();
@@ -1663,15 +2031,16 @@
       image.src = source;
     }
 
-    function extractPalette(image, seed) {
+    function extractPalette(image) {
       try {
+        const size=48;
         const canvas = document.createElement('canvas');
-        canvas.width = canvas.height = 42;
+        canvas.width = canvas.height = size;
         const ctx = canvas.getContext('2d',{willReadFrequently:true});
-        ctx.drawImage(image,0,0,42,42);
-        const palette = buildPaletteFromPixels(ctx.getImageData(0,0,42,42).data);
-        if (!palette) throw new Error('palette');
-        applyPalette(palette);
+        ctx.drawImage(image,0,0,size,size);
+        const palettes = buildPaletteFromPixels(ctx.getImageData(0,0,size,size).data,size,size);
+        if (!palettes) throw new Error('palette');
+        applyPalette(palettes.standard,palettes.optimized,palettes.seed);
       } catch (_) { setNeutralPalette(); }
     }
 
@@ -1679,7 +2048,7 @@
       applyPalette({
         c1:[60,60,60],c2:[45,45,45],c3:[30,30,30],
         c4:[75,75,75],c5:[90,90,90],c6:[50,50,50]
-      });
+      },null,[.8,2.1,3.7,5.2]);
     }
 
     function rgbToHsl(r,g,b) {
@@ -1717,42 +2086,194 @@
       return Math.sqrt(dr*dr+dg*dg+db*db);
     }
 
-    function buildPaletteFromPixels(data) {
+    function toOklab(rgb) {
+      const [r,g,b]=rgb.map(value=>{
+        const channel=value/255;
+        return channel<=.04045?channel/12.92:Math.pow((channel+.055)/1.055,2.4);
+      });
+      const l=Math.cbrt(.4122214708*r+.5363325363*g+.0514459929*b);
+      const m=Math.cbrt(.2119034982*r+.6806995451*g+.1073969566*b);
+      const s=Math.cbrt(.0883024619*r+.2817188376*g+.6299787005*b);
+      return [.2104542553*l+.793617785*m-.0040720468*s,
+        1.9779984951*l-2.428592205*m+.4505937099*s,
+        .0259040371*l+.7827717662*m-.808675766*s];
+    }
+
+    function oklabToLinearSrgb(L,a,b) {
+      const l_=L+.3963377774*a+.2158037573*b;
+      const m_=L-.1055613458*a-.0638541728*b;
+      const s_=L-.0894841775*a-1.2914855480*b;
+      const l=l_*l_*l_,m=m_*m_*m_,s=s_*s_*s_;
+      return [
+        4.0767416621*l-3.3077115913*m+.2309699292*s,
+        -1.2684380046*l+2.6097574011*m-.3413193965*s,
+        -.0041960863*l-.7034186147*m+1.7076147010*s
+      ];
+    }
+
+    function oklabToRgb255(L,a,b) {
+      let lo=0,hi=1;
+      const fits=scale=>{
+        const rgb=oklabToLinearSrgb(L,a*scale,b*scale);
+        return rgb[0]>=0&&rgb[0]<=1&&rgb[1]>=0&&rgb[1]<=1&&rgb[2]>=0&&rgb[2]<=1;
+      };
+      if(!fits(1)){
+        for(let i=0;i<8;i++){
+          const mid=(lo+hi)*.5;
+          if(fits(mid))lo=mid;else hi=mid;
+        }
+      }else{lo=1;}
+      const linear=oklabToLinearSrgb(L,a*lo,b*lo);
+      return linear.map(channel=>{
+        const clamped=Math.max(0,Math.min(1,channel));
+        const srgb=clamped<=.0031308?12.92*clamped:1.055*Math.pow(clamped,1/2.4)-.055;
+        return Math.round(srgb*255);
+      });
+    }
+
+    function adjustOklabForBackground(lab,coverMeanL,slotIndex) {
+      const slotOffsets=[-.04,.05,.03,-.05,.02,-.07];
+      const t=Math.max(0,Math.min(1,(coverMeanL-.35)/.40));
+      const minL=.22+.12*t;
+      const maxL=.48+.11*t;
+      const normL=Math.max(0,Math.min(1,lab[0]));
+      const targetL=Math.max(minL,Math.min(maxL,minL+(maxL-minL)*(.25+.75*normL)+slotOffsets[slotIndex%6]));
+      const chroma=Math.hypot(lab[1],lab[2]);
+      if(chroma<=.015)return oklabToRgb255(targetL,lab[1],lab[2]);
+      const targetChroma=Math.min(.21,chroma*1.18+.015);
+      const scale=targetChroma/chroma;
+      return oklabToRgb255(targetL,lab[1]*scale,lab[2]*scale);
+    }
+
+    function chooseBackgroundColors(ranked,coverMeanL=.45) {
+      const strongest=ranked[0].score;
+      const colors=ranked.slice(0,40).filter(item=>item.score>=strongest*.045)
+        .map(item=>({...item,lab:toOklab(item.rgb)}));
+      const selected=[colors.shift()];
+      while(selected.length<6&&colors.length){
+        let best=-1,bestScore=.038;
+        for(let index=0;index<colors.length;index++){
+          const candidate=colors[index];
+          const separation=Math.min(...selected.map(existing=>colorDistance(existing.lab,candidate.lab)));
+          const score=separation*(.5+.5*Math.sqrt(candidate.score/strongest));
+          if(score>bestScore){best=index;bestScore=score;}
+        }
+        if(best<0)break;
+        selected.push(colors.splice(best,1)[0]);
+      }
+      const baseCount=selected.length;
+      const padL=[-.07,.07,-.04,.05,.02,-.09];
+      while(selected.length<6){
+        const base=selected[selected.length%baseCount];
+        const idx=selected.length;
+        selected.push({
+          ...base,
+          lab:[Math.max(.08,Math.min(.92,base.lab[0]+padL[idx%6])),base.lab[1]*.92,base.lab[2]*.92]
+        });
+      }
+      const anchors=[[.15,.73],[.77,.85],[.87,.27],[.25,.15],[.46,.53],[.52,.06]];
+      const pairs=[];
+      for(let itemIdx=0;itemIdx<6;itemIdx++){
+        const cx=Number.isFinite(selected[itemIdx].cx)?selected[itemIdx].cx:.5;
+        const cy=Number.isFinite(selected[itemIdx].cy)?selected[itemIdx].cy:.5;
+        for(let anchorIdx=0;anchorIdx<6;anchorIdx++){
+          pairs.push({itemIdx,anchorIdx,dist:Math.hypot(cx-anchors[anchorIdx][0],cy-anchors[anchorIdx][1])});
+        }
+      }
+      pairs.sort((a,b)=>a.dist-b.dist);
+      const assigned=new Array(6);
+      const usedItems=new Uint8Array(6);
+      const usedAnchors=new Uint8Array(6);
+      for(const pair of pairs){
+        if(usedItems[pair.itemIdx]||usedAnchors[pair.anchorIdx])continue;
+        usedItems[pair.itemIdx]=1;
+        usedAnchors[pair.anchorIdx]=1;
+        assigned[pair.anchorIdx]=selected[pair.itemIdx];
+      }
+      return assigned.map((item,slot)=>adjustOklabForBackground(item.lab,coverMeanL,slot));
+    }
+
+    function buildPaletteFromPixels(data,width,height) {
+      if(!width||!height){
+        const side=Math.max(1,Math.round(Math.sqrt(data.length/4)));
+        width=side;height=Math.max(1,Math.floor(data.length/4/side));
+      }
       const buckets=new Map();
-      for(let i=0;i<data.length;i+=16){
+      for(let i=0;i<data.length;i+=4){
         if(data[i+3]<180) continue;
         const r=data[i],g=data[i+1],b=data[i+2],[,s,l]=rgbToHsl(r,g,b);
-        if(l<.01||l>.995) continue;
-        const rgb=[Math.round(r/24)*24,Math.round(g/24)*24,Math.round(b/24)*24];
-        const key=rgb.join(','),score=(.45+s*1.55)*(l>.05&&l<.95?1:.8);
-        const bucket=buckets.get(key)||{rgb,score:0};
-        bucket.score+=score;buckets.set(key,bucket);
+        const pixel=i>>2;
+        const px=((pixel%width)+.5)/width;
+        const py=1-(Math.floor(pixel/width)+.5)/height;
+        const qrgb=[r,g,b].map(channel=>Math.min(255,Math.round(channel/20)*20));
+        const key=qrgb.join(','),score=(.9+s*.8)*(l>.05&&l<.95?1:.48);
+        let bucket=buckets.get(key);
+        if(!bucket){
+          bucket={rgb:qrgb,score:0,sumR:0,sumG:0,sumB:0,sumX:0,sumY:0,weight:0};
+          buckets.set(key,bucket);
+        }
+        bucket.score+=score;
+        bucket.sumR+=r*score;bucket.sumG+=g*score;bucket.sumB+=b*score;
+        bucket.sumX+=px*score;bucket.sumY+=py*score;
+        bucket.weight+=score;
       }
-      const ranked=Array.from(buckets.values()).sort((a,b)=>b.score-a.score);
+      const ranked=Array.from(buckets.values()).map(bucket=>{
+        const w=Math.max(1e-6,bucket.weight);
+        return {
+          rgb:[Math.round(bucket.sumR/w),Math.round(bucket.sumG/w),Math.round(bucket.sumB/w)],
+          score:bucket.score,
+          cx:bucket.sumX/w,
+          cy:bucket.sumY/w
+        };
+      }).sort((a,b)=>b.score-a.score);
       if(!ranked.length) return null;
+      let sumL=0,totalScore=0;
+      for(const item of ranked){
+        sumL+=toOklab(item.rgb)[0]*item.score;
+        totalScore+=item.score;
+      }
+      const coverMeanL=totalScore>0?sumL/totalScore:.45;
+      let h=2166136261;
+      const seed=[];
+      for(let k=0;k<4;k++){
+        const item=ranked[k%ranked.length];
+        h^=item.rgb[0]^((item.rgb[1]<<8)^(item.rgb[2]<<16)^(Math.round(item.score)&0xffff));
+        h=Math.imul(h,16777619)>>>0;
+        seed.push((h/4294967296)*Math.PI*2);
+      }
       const selected=[];
       for(const item of ranked){if(selected.every(existing=>colorDistance(existing,item.rgb)>42))selected.push(item.rgb);if(selected.length>=6)break;}
       let fillIdx=0;
       while(selected.length<6){
-        const seed=ranked[fillIdx%ranked.length].rgb;
-        selected.push(adjustColor(seed,[0,.95],[.05,.98],selected.length%2===0?.02:-.02));
+        const seedColor=ranked[fillIdx%ranked.length].rgb;
+        selected.push(adjustColor(seedColor,[0,.95],[.05,.98],selected.length%2===0?.02:-.02));
         fillIdx++;
       }
+      const ranges=[[.11,.38],[.11,.48],[.12,.53],[.10,.42],[.14,.51],[.08,.33]];
       return {
-        c1:adjustColor(selected[0],[0,.95],[.05,.98]),
-        c2:adjustColor(selected[1],[0,.90],[.05,.98]),
-        c3:adjustColor(selected[2],[0,.90],[.05,.98]),
-        c4:adjustColor(selected[3],[0,.95],[.05,.98]),
-        c5:adjustColor(selected[4],[0,.95],[.05,.98],.025),
-        c6:adjustColor(selected[5],[0,.95],[.02,.95],-.035)
+        standard:Object.fromEntries(selected.map((color,index)=>[
+          'c'+(index+1),adjustColor(color,[0,.82],ranges[index])
+        ])),
+        optimized:chooseBackgroundColors(ranked,coverMeanL),
+        seed
       };
     }
 
-    function applyPalette(palette) {
+    const coverSeed=new Float32Array([.8,2.1,3.7,5.2]);
+    function applyPalette(palette,optimized,seed) {
       const colors=[palette.c1,palette.c2,palette.c3,palette.c4,palette.c5,palette.c6];
-      colors.slice(0,4).forEach((c,i)=>document.documentElement.style.setProperty('--c'+(i+1),c.join(',')));
-      fluidPalette=colors.map(c=>c.map(value=>value/255));
-      updateLowLoadPalette(colors);
+      if(Array.isArray(seed)&&seed.length===4)coverSeed.set(seed);
+      const now=performance.now();
+      const baseChanged=retargetPalette(fluidPalette,colors.flat().map(channel=>channel/255),now);
+      const optimizedChanged=retargetPalette(optimizedPalette,(optimized||colors).flatMap(toOklab),now);
+      if(baseChanged){
+        colors.slice(0,4).forEach((c,i)=>document.documentElement.style.setProperty('--c'+(i+1),c.join(',')));
+        updateLowLoadPalette(colors);
+      }
+      if(baseChanged||optimizedChanged){
+        fluidRenderer?.start();
+        kickFrameLoop();
+      }
     }
 
     let lowPaletteLayer=0,lowPaletteReady=false;
@@ -1782,24 +2303,39 @@
 
       const key = normalizedKey(data.track || '', data.artist || '');
       const changed = key !== playback.key;
+      const nextPosition=Number(data.positionMs)||0;
+      const nextSpeed=(data.state || 'paused')==='playing'?Number(data.speed || 1):0;
+      const stateUpdatedAt=Number(data.stateUpdatedAtElapsedMs || 0);
+      const drift=currentPosition()-nextPosition;
+      const continuous=!changed&&playback.state==='playing'&&data.state==='playing';
+      const jumped=!changed&&Math.abs(drift)>420;
+      const unchangedPoll=continuous&&!jumped&&stateUpdatedAt>0&&
+        stateUpdatedAt===playback.stateUpdatedAtElapsedMs&&
+        nextSpeed===playback.speed&&Math.abs(drift)<90;
+      if(!unchangedPoll){
+        positionCorrection=continuous&&!jumped?drift:0;
+        playback.positionMs=nextPosition;
+        playback.receivedAt=performance.now();
+      }
+      if(jumped)compactWordFollow.key='';
       playback.hasSession = true;
       playback.track = data.track || '';
       playback.artist = data.artist || '';
       playback.album = data.album || '';
       playback.state = data.state || 'paused';
-      playback.positionMs = Number(data.positionMs || 0);
       playback.durationMs = Number(data.durationMs || 0);
-      playback.speed = playback.state === 'playing' ? Number(data.speed || 1) : 0;
+      playback.speed = nextSpeed;
+      playback.stateUpdatedAtElapsedMs = stateUpdatedAt;
       playback.canPlay = !!data.canPlay;
       playback.canPause = !!data.canPause;
       playback.canPrevious = !!data.canPrevious;
       playback.canNext = !!data.canNext;
       playback.canSeek = !!data.canSeek;
-      playback.receivedAt = performance.now();
 
       document.body.classList.add('has-session');
       document.body.classList.toggle('playing', playback.state === 'playing');
       document.body.classList.toggle('paused', playback.state !== 'playing');
+      if(playback.state==='playing'){fluidRenderer?.start();kickFrameLoop();}
       updateTransportControls();
       const stateText = playback.state === 'playing' ? '正在播放 · 本地实时' : playback.state === 'buffering' ? '正在缓冲' : '已暂停';
       if (ui.state.textContent !== stateText) {
@@ -1841,19 +2377,32 @@
         ui.cover.removeAttribute('src');
         renderLyrics([], '正在匹配歌词…');
         if (data.cover) setCover(data.cover, true);
-        else setNeutralPalette();
+        else {
+          const coverRequest=playback.requestId;
+          setTimeout(()=>{
+            if(playback.requestId===coverRequest&&!playback.cover)setNeutralPalette();
+          },850);
+        }
         resolveTrack(playback.track, playback.artist, key, playback.requestId);
-      } else if (data.cover && (!playback.cover || !playback.coverIsNative)) {
+      } else if (!data.coverUnchanged && data.cover && (!playback.cover || !playback.coverIsNative)) {
         setCover(data.cover, true);
       }
       if(!lyricsTrackingSuspended){
-        updateActiveLine(lyricPosition(), false);
+        if(jumped)resumeRealtimeLyrics(false);
+        else updateActiveLine(lyricPosition(), false);
         updateWordProgress(lyricPosition());
       }
     }
 
-    let lastProgressPaint=0;
+    let lastProgressPaint=0,lastFrameAt=0,frameRaf=0,frameTimer=0;
+    function kickFrameLoop() {
+      if(frameTimer){clearTimeout(frameTimer);frameTimer=0;}
+      if(!frameRaf)frameRaf=requestAnimationFrame(frame);
+    }
     function frame(now) {
+      frameRaf=0;
+      const dt=lastFrameAt?Math.min(.05,Math.max(.001,(now-lastFrameAt)/1000)):1/60;
+      lastFrameAt=now;
       const position = currentPosition();
       const duration = playback.durationMs;
       const playing=playback.state==='playing';
@@ -1861,17 +2410,31 @@
       if(!lastProgressPaint||now-lastProgressPaint>=progressInterval){
         if(!progressSeeking)ui.current.textContent = formatTime(position);
         ui.duration.textContent = formatTime(duration);
-        if(!progressSeeking)ui.progress.style.width = (duration > 0 ? Math.min(100,position/duration*100) : 0) + '%';
+        const ratio=duration>0?Math.max(0,Math.min(1,position/duration)):0;
+        if(!progressSeeking)ui.progress.style.transform='scaleX('+ratio.toFixed(4)+')';
         lastProgressPaint=now;
       }
       const lyricPos=lyricPosition();
+      const compactMode=document.body.classList.contains('compact');
       if(!lyricsTrackingSuspended){
         if(isPlainLyrics())updatePlainLyricsScroll(false);
-        else if(playing)updateActiveLine(lyricPos,false);
+        else if(playing)updateActiveLine(lyricPos,false,true);
+        if(!manualLyricsScroll&&!isPlainLyrics()&&!lyricsSpring.settled&&!compactMode){
+          stepSpring(lyricsSpring,dt,8.2);
+          setLyricsTranslate(lyricsSpring.pos);
+        }
         updateWordProgress(lyricPos);
+        updateInterlude(lyricPos);
       }
-      if(playing)requestAnimationFrame(frame);
-      else setTimeout(()=>requestAnimationFrame(frame),220);
+      fluidRenderer?.tick(now);
+      const springActive=!manualLyricsScroll&&!isPlainLyrics()&&!lyricsSpring.settled&&!compactMode;
+      const fluidActive=!!fluidRenderer?.needsAnimation?.(now);
+      if(playing||springActive||fluidActive){
+        frameRaf=requestAnimationFrame(frame);
+      }else{
+        lastFrameAt=0;
+        frameTimer=setTimeout(()=>{frameTimer=0;kickFrameLoop();},220);
+      }
     }
 
     const headerMarqueeFrames = new WeakMap();
@@ -1906,12 +2469,14 @@
     let recenterFrame = 0;
     let recenterTimer = 0;
     function recenterAfterLayout() {
+      invalidateLyricsLayout();
       if (recenterFrame) cancelAnimationFrame(recenterFrame);
       clearTimeout(recenterTimer);
       recenterFrame = requestAnimationFrame(() => {
         recenterFrame = requestAnimationFrame(() => {
           recenterFrame = 0;
-          updateActiveLine(lyricPosition(), true);
+          invalidateLyricsLayout();
+          updateActiveLine(lyricPosition(), true, false);
           updateWordProgress(lyricPosition());
           updateHeaderMarquees();
           updateInfoMarquee(true);
@@ -1919,7 +2484,8 @@
         });
       });
       recenterTimer = setTimeout(() => {
-        updateActiveLine(lyricPosition(), true);
+        invalidateLyricsLayout();
+        updateActiveLine(lyricPosition(), true, false);
         updateWordProgress(lyricPosition());
         updateHeaderMarquees();
         updateInfoMarquee(true);
@@ -1932,8 +2498,15 @@
       // Preserve 1.07's one/two-line height boundary and add a third auxiliary row.
       const twoLineMinimum=Math.ceil(7+(30*1.15+23*1.15)*lyricFontScale);
       const compact=document.body.classList.contains('compact');
-      document.body.classList.toggle('compact-two',compact&&innerHeight>=twoLineMinimum);
-      document.body.classList.toggle('compact-three',compact&&pronunciationEnabled&&!!line?.classList.contains('has-pronunciation')&&innerHeight>=Math.ceil(7+(30*1.15+23*1.15+smallLine)*lyricFontScale));
+      const two=compact&&innerHeight>=twoLineMinimum;
+      const three=two&&pronunciationEnabled&&!!line?.classList.contains('has-pronunciation')&&
+        innerHeight>=Math.ceil(7+(30*1.15+23*1.15+smallLine)*lyricFontScale);
+      document.body.classList.toggle('compact-two',two);
+      document.body.classList.toggle('compact-three',three);
+      const secondary=line?.querySelector('.compact-next-line');
+      const extra=(three?smallLine:0)+(two&&secondary?(secondary.dataset.translation==='1'?smallLine:23*1.15):0);
+      const rubyMinimum=Math.ceil(6+(30*1.15+15+extra)*lyricFontScale);
+      document.body.classList.toggle('compact-ruby',compact&&innerHeight>=rubyMinimum);
     }
 
     function setFontScale(percent) {
@@ -1957,6 +2530,19 @@
       refreshMatchManagement,
       receiveRematch,
       receiveSupplement,
+      receiveFurigana(epoch, readings) {
+        if(epoch!==annotationRequestId)return;
+        for(const [index,notes] of Object.entries(readings)){
+          const line=playback.lyrics[index];
+          const node=ui.lyrics.children[index];
+          if(!line||!node)continue;
+          if(japaneseFuriganaEnabled)line.furigana=notes.kana;
+          if(pronunciationEnabled&&pairedPronunciationEnabled)line.pairedPronunciation=notes.romaji;
+          node._wordSpans=null;
+          node.innerHTML=lineHtml(line);
+        }
+        refreshAnnotationLayout();
+      },
       refreshSupplement() {
         if(playback.candidates.length)applyCandidate(playback.candidateIndex);
       },
@@ -1964,11 +2550,17 @@
       receiveLyrics,
       receiveRemoteCover,
       setFontScale,
-      setPronunciationEnabled(value) {
-        const next=!!value;
-        if(next===pronunciationEnabled)return;
-        pronunciationEnabled=next;
-        if(playback.candidates.length)applyCandidate(playback.candidateIndex);
+      setReadingOptions(pronunciation, paired, kana) {
+        if(pronunciationEnabled===pronunciation&&pairedPronunciationEnabled===paired&&japaneseFuriganaEnabled===kana)return;
+        pronunciationEnabled=pronunciation;
+        pairedPronunciationEnabled=paired;
+        japaneseFuriganaEnabled=kana;
+        playback.lyrics.forEach((line,index)=>{
+          const node=ui.lyrics.children[index];
+          if(node){node._wordSpans=null;node.innerHTML=lineHtml(line);}
+        });
+        refreshAnnotationLayout();
+        requestJapaneseAnnotations();
       },
       setLyricStroke(value) {
         document.body.classList.toggle('lyric-stroke',!!value);
@@ -1984,8 +2576,9 @@
       },
       setLyricOffset(value) {
         playback.lyricOffsetMs=Math.max(-5000,Math.min(5000,Number(value)||0));
-        updateActiveLine(lyricPosition(),true);
+        updateActiveLine(lyricPosition(),true,true);
         updateWordProgress(lyricPosition());
+        kickFrameLoop();
       },
       setTranslationMode(value) {
         translationMode=['original','bilingual','translated'].includes(value)?value:'bilingual';
@@ -2002,32 +2595,109 @@
         updateCompactLayout();
         recenterAfterLayout();
       },
+      reserveCompactLockSpace() {
+        document.body.classList.add('android-compact-lock');
+      },
       setBackgroundMode(value) {
-        backgroundMode = value === 'high' ? 'high' : value === 'medium' ? 'medium' : value === 'low' ? 'low' : 'transparent';
+        const next=['low','medium','high','optimized'].includes(value)?value:'transparent';
+        if(next!==backgroundMode)fluidRenderer?.stop();
+        backgroundMode=next;
         document.body.classList.toggle('background-transparent', backgroundMode === 'transparent');
         document.body.classList.toggle('background-low', backgroundMode === 'low');
         document.body.classList.toggle('background-medium', backgroundMode === 'medium');
         document.body.classList.toggle('background-high', backgroundMode === 'high');
-        if(backgroundMode==='medium'||backgroundMode==='high')ensureFluidRenderer();
+        document.body.classList.toggle('background-optimized', backgroundMode === 'optimized');
+        if(usesFluidBackground()){ensureFluidRenderer();kickFrameLoop();}
         else if(fluidRenderer)fluidRenderer.stop();
       }
     };
 
-    let fluidPalette = [
-      [.24,.24,.24],[.18,.18,.18],[.12,.12,.12],[.29,.29,.29],[.35,.35,.35],[.20,.20,.20]
-    ];
+    function paletteTransition(initial,duration) {
+      const colors=new Float32Array(initial);
+      return {colors,from:colors.slice(),target:colors.slice(),changedAt:-duration,duration};
+    }
+    const fluidPalette=paletteTransition(Array(18).fill(.18),1100);
+    const optimizedPalette=paletteTransition(Array.from({length:6},()=>toOklab([46,46,46])).flat(),1400);
+    function samplePalette(palette,now) {
+      const {colors,from,target,changedAt,duration}=palette;
+      const progress=Math.max(0,Math.min(1,(now-changedAt)/duration));
+      const mix=progress*progress*(3-2*progress);
+      for(let i=0;i<colors.length;i++)colors[i]=from[i]+(target[i]-from[i])*mix;
+    }
+    function retargetPalette(palette,values,now) {
+      if(values.every((channel,index)=>Math.fround(channel)===palette.target[index]))return false;
+      samplePalette(palette,now);
+      palette.from.set(palette.colors);
+      palette.target.set(values);
+      palette.changedAt=now;
+      return true;
+    }
+    function usesFluidBackground() {
+      return backgroundMode==='medium'||backgroundMode==='high'||backgroundMode==='optimized';
+    }
     let fluidRenderer=null;
     function ensureFluidRenderer() {
       if(fluidRenderer){fluidRenderer.start();return;}
       const canvas = $('fluid');
-      const gl = canvas.getContext('webgl',{alpha:false,depth:false,antialias:false,preserveDrawingBuffer:false}) ||
-        canvas.getContext('experimental-webgl',{alpha:false,depth:false,antialias:false,preserveDrawingBuffer:false});
-      if (!gl) {fluidRenderer={start(){},stop(){}};return;}
+      // CSS scales this texture with the drag. Assigning canvas.width or height
+      // while resizing clears the backing buffer before the next WebGL frame.
+      const textureSize=dimension=>Math.max(128,Math.min(512,Math.round(dimension/2)));
+      canvas.width=textureSize(screen.width);
+      canvas.height=textureSize(screen.height);
+      const options={alpha:false,depth:false,stencil:false,antialias:false,powerPreference:'low-power',preserveDrawingBuffer:true};
+      const gl = canvas.getContext('webgl',options)||canvas.getContext('experimental-webgl',options);
+      function useLowBackground(){
+        document.body.classList.add('fluid-unavailable');
+        fluidRenderer={start(){},stop(){},tick(){},needsAnimation(){return false;}};
+      }
+      if (!gl) {useLowBackground();return;}
       const vertex = 'attribute vec2 position;void main(){gl_Position=vec4(position,0.0,1.0);}';
       const fragment = `precision highp float;
         uniform vec2 u_resolution;
         uniform float u_time;
+        uniform float u_aspect;
+        uniform vec4 u_seed;
         uniform vec3 u_colors[6];
+        uniform vec2 u_spots[6];
+        uniform bool u_optimized;
+        vec3 oklabToSrgb(vec3 lab){
+          vec3 lms=vec3(
+            dot(lab,vec3(1.0,.3963377774,.2158037573)),
+            dot(lab,vec3(1.0,-.1055613458,-.0638541728)),
+            dot(lab,vec3(1.0,-.0894841775,-1.2914855480))
+          );
+          lms=lms*lms*lms;
+          vec3 linear=clamp(vec3(
+            dot(lms,vec3(4.0767416621,-3.3077115913,.2309699292)),
+            dot(lms,vec3(-1.2684380046,2.6097574011,-.3413193965)),
+            dot(lms,vec3(-.0041960863,-.7034186147,1.7076147010))
+          ),0.0,1.0);
+          return mix(12.92*linear,1.055*pow(linear,vec3(1.0/2.4))-.055,step(vec3(.0031308),linear));
+        }
+        vec3 softMesh(vec2 uv){
+          vec2 p=vec2((uv.x-.5)*u_aspect,uv.y-.5);
+          float t=u_time*.28;
+          vec2 warp=vec2(
+            sin(p.y*1.9+t*.85+u_seed.x)+.45*cos(p.x*2.6-t*.65+u_seed.y),
+            cos(p.x*1.7-t*.75+u_seed.z)+.45*sin(p.y*2.4+t*.55+u_seed.w)
+          )*.085;
+          vec2 wuv=clamp(uv+warp,0.0,1.0);
+          vec3 color=vec3(0.0);
+          float sum=0.0;
+          for(int i=0;i<6;i++){
+            vec2 delta=(wuv-u_spots[i])*vec2(max(.75,u_aspect),1.12);
+            float weight=exp(-6.2*dot(delta,delta));
+            color+=weight*u_colors[i];
+            sum+=weight;
+          }
+          vec3 lab=color/max(sum,.001);
+          float wave=sin(p.y*3.1-p.x*1.9+t*1.1+u_seed.x)*cos(p.x*2.3+p.y*1.4-t*.8+u_seed.z);
+          lab.x=clamp(lab.x*(.94+.07*wave+.05*smoothstep(0.0,1.0,uv.y)),0.0,.92);
+          vec3 srgb=oklabToSrgb(lab);
+          srgb=srgb/(1.0+max(srgb,0.0)*.14);
+          float dither=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+          return clamp(srgb+(dither-.5)/255.0,0.0,1.0);
+        }
         vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
         vec2 mod289(vec2 x){return x-floor(x*(1.0/289.0))*289.0;}
         vec3 permute(vec3 x){return mod289(((x*34.0)+1.0)*x);}
@@ -2054,6 +2724,7 @@
         }
         void main(){
           vec2 uv=gl_FragCoord.xy/u_resolution.xy;
+          if(u_optimized){gl_FragColor=vec4(softMesh(uv),1.0);return;}
           float t=u_time*0.15;
           float n1=snoise(uv*1.5+t*0.5);
           float n2=snoise(uv*1.0-t*0.3+vec2(12.3,45.6));
@@ -2088,42 +2759,90 @@
         return value;
       };
       const vertexShader=compileShader(gl.VERTEX_SHADER,vertex),fragmentShader=compileShader(gl.FRAGMENT_SHADER,fragment);
-      if(!vertexShader||!fragmentShader)return;
+      if(!vertexShader||!fragmentShader){useLowBackground();return;}
       const program=gl.createProgram();gl.attachShader(program,vertexShader);gl.attachShader(program,fragmentShader);gl.linkProgram(program);
-      if(!gl.getProgramParameter(program,gl.LINK_STATUS)){console.error(gl.getProgramInfoLog(program));return;}
+      if(!gl.getProgramParameter(program,gl.LINK_STATUS)){useLowBackground();return;}
       gl.useProgram(program);
       const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]),gl.STATIC_DRAW);
       const loc=gl.getAttribLocation(program,'position');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
       const resolution=gl.getUniformLocation(program,'u_resolution'),time=gl.getUniformLocation(program,'u_time'),colors=gl.getUniformLocation(program,'u_colors');
-      function resize(){canvas.width=Math.max(1,innerWidth/2);canvas.height=Math.max(1,innerHeight/2);gl.viewport(0,0,canvas.width,canvas.height);gl.uniform2f(resolution,canvas.width,canvas.height);}
-      addEventListener('resize',resize);resize();const started=performance.now();
-      let drawRequest=0,drawTimer=0;
-      function scheduleDraw(){
-        if(backgroundMode!=='medium'&&backgroundMode!=='high')return;
+      const aspectUniform=gl.getUniformLocation(program,'u_aspect'),seedUniform=gl.getUniformLocation(program,'u_seed');
+      const optimizedMode=gl.getUniformLocation(program,'u_optimized'),spots=gl.getUniformLocation(program,'u_spots');
+      const anchors=[.15,.73,.77,.85,.87,.27,.25,.15,.46,.53,.52,.06];
+      const positions=new Float32Array(12);
+      gl.viewport(0,0,canvas.width,canvas.height);
+      gl.uniform2f(resolution,canvas.width,canvas.height);
+      let active=false,phase=0,lastDraw=0,lastScheduleTick=0;
+      function targetFps(){
         const playing=playback.state==='playing';
-        const targetFps=backgroundMode==='medium'?(playing?30:8):(playing?0:15);
-        if(targetFps===0){drawRequest=requestAnimationFrame(draw);return;}
-        drawTimer=setTimeout(()=>{drawTimer=0;drawRequest=requestAnimationFrame(draw);},1000/targetFps);
+        const androidOverlay=document.body.classList.contains('android-compact-lock');
+        if(backgroundMode==='optimized')return playing?24:0;
+        if(backgroundMode==='medium')return playing?24:8;
+        return playing?(androidOverlay?45:0):15;
       }
-      function draw(now){
-        drawRequest=0;
-        if(backgroundMode!=='medium'&&backgroundMode!=='high')return;
-        gl.uniform1f(time,(now-started)/1000);
-        gl.uniform3fv(colors,new Float32Array(fluidPalette.flat()));
-        gl.drawArrays(gl.TRIANGLES,0,6);
-        scheduleDraw();
+      function needsAnimation(now){
+        if(!active||!usesFluidBackground())return false;
+        const optimized=backgroundMode==='optimized';
+        const palette=optimized?optimizedPalette:fluidPalette;
+        if(playback.state==='playing')return true;
+        if(now-palette.changedAt<palette.duration+60)return true;
+        return !optimized;
       }
-      fluidRenderer={
-        start(){if(!drawRequest&&!drawTimer&&(backgroundMode==='medium'||backgroundMode==='high'))scheduleDraw();},
-        stop(){
-          if(drawRequest){cancelAnimationFrame(drawRequest);drawRequest=0;}
-          if(drawTimer){clearTimeout(drawTimer);drawTimer=0;}
+      function drawFrame(now,force){
+        if(!active||!usesFluidBackground())return;
+        const optimized=backgroundMode==='optimized';
+        const palette=optimized?optimizedPalette:fluidPalette;
+        const transitioning=now-palette.changedAt<palette.duration+60;
+        const fps=transitioning&&playback.state!=='playing'?24:targetFps();
+        if(!force&&fps===0&&!transitioning&&playback.state!=='playing')return;
+        if(!force&&fps>0){
+          const interval=1000/fps;
+          const delta=now-lastScheduleTick;
+          if(delta<interval-1.5)return;
+          lastScheduleTick=now-(delta%interval);
+        }else{
+          lastScheduleTick=now;
         }
+        if(lastDraw&&playback.state==='playing')phase+=Math.min(70,now-lastDraw)/1000;
+        lastDraw=now;
+        samplePalette(palette,now);
+        gl.uniform1i(optimizedMode,Number(optimized));
+        gl.uniform1f(aspectUniform,Math.max(.35,Math.min(3.0,innerWidth/Math.max(1,innerHeight))));
+        gl.uniform4fv(seedUniform,coverSeed);
+        if(optimized){
+          for(let i=0;i<6;i++){
+            positions[i*2]=anchors[i*2]+.17*Math.sin(phase*(.16+.011*i)+i*1.72);
+            positions[i*2+1]=anchors[i*2+1]+.15*Math.sin(phase*(.13+.008*i)+i*2.19);
+          }
+          gl.uniform2fv(spots,positions);
+        }
+        gl.uniform1f(time,phase);
+        gl.uniform3fv(colors,palette.colors);
+        gl.drawArrays(gl.TRIANGLES,0,6);
+      }
+      canvas.addEventListener('webglcontextlost',()=>{
+        fluidRenderer.stop();
+        useLowBackground();
+      },{once:true});
+      fluidRenderer={
+        start(){
+          active=usesFluidBackground();
+          if(!active)return;
+          lastDraw=performance.now();
+          drawFrame(lastDraw,true);
+          kickFrameLoop();
+        },
+        stop(){
+          active=false;
+          lastScheduleTick=0;
+        },
+        tick(now){drawFrame(now,false);},
+        needsAnimation
       };
       fluidRenderer.start();
     }
     setNeutralPalette();
-    requestAnimationFrame(frame);
+    kickFrameLoop();
   })();
   </script>
 </body>
